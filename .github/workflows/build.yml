@@ -24,7 +24,10 @@ jobs:
       - name: Cross-compile bridge (CGO disabled)
         run: |
           export CGO_ENABLED=0 GOOS=linux GOARCH=${{ matrix.arch }}
-          go build -trimpath -o bin/gullix-bridge ./bridge
+          cd bridge
+          go mod download
+          go build -trimpath -o ../bin/gullix-bridge .
+          chmod +x ../bin/gullix-bridge
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
