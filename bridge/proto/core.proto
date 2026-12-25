@@ -1,0 +1,55 @@
+syntax = "proto3";
+
+package gullix.core.v1;
+
+option go_package = "gullix-openwrt/bridge/pb;gullixpb";
+
+// Core control interface served by gullix-core on 127.0.0.1:9000 (TLS + PassKey).
+service Core {
+  rpc Status(Empty) returns (Status);
+  rpc ListDevices(Empty) returns (DeviceList);
+  rpc TrustDevice(Device) returns (Empty);
+  rpc UntrustDevice(Device) returns (Empty);
+  rpc ListServices(Empty) returns (ServiceList);
+  rpc PublishService(Service) returns (Empty);
+  rpc RemoveService(Service) returns (Empty);
+  rpc Events(Empty) returns (stream Event);
+}
+
+message Empty {}
+
+message Status {
+  string node_name = 1;
+  string node_id = 2;      // Ed25519 public key (hex)
+  bool running = 3;
+  int32 active_links = 4;
+  string version = 5;
+}
+
+message Device {
+  string name = 1;
+  string remote = 2;       // device public key (hex)
+  string trust = 3;        // none | pending | trusted | blocked
+  bool online = 4;
+}
+
+message DeviceList {
+  repeated Device items = 1;
+}
+
+message Service {
+  string name = 1;
+  string proto = 2;        // tcp | udp
+  string local = 3;        // 127.0.0.1:port on this router
+  string remote = 4;        // peer device key
+}
+
+message ServiceList {
+  repeated Service items = 1;
+}
+
+message Event {
+  string time = 1;
+  string level = 2;        // info | warn | error
+  string message = 3;
+}

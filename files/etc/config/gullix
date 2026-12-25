@@ -1,0 +1,8 @@
+# Gullix core configuration (UCI)
+config gullix 'gullix'
+	option enabled '0'
+	option core_port '9000'
+	option bridge_port '8787'
+	option data_dir '/var/lib/gullix'
+	option portal_url 'https://2t2t.top'
+	option log_level 'info'

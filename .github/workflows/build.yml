@@ -1,0 +1,43 @@
+name: Build Gullix OpenWrt packages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, amd64, arm, mips]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache: false
+
+      - name: Cross-compile bridge (CGO disabled)
+        run: |
+          export CGO_ENABLED=0 GOOS=linux GOARCH=${{ matrix.arch }}
+          go build -trimpath -o bin/gullix-bridge ./bridge
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: gullix-bridge-${{ matrix.arch }}
+          path: bin/gullix-bridge
+
+      # Full apk packaging requires the OpenWrt 25.12 SDK; run on self-hosted
+      # runner with SDK mounted at /opt/openwrt-sdk:
+      # - name: Build apk with SDK
+      #   run: |
+      #     cp -r . /opt/openwrt-sdk/package/gullix-openwrt
+      #     cd /opt/openwrt-sdk
+      #     make package/gullix-core/compile V=s
+      #     make package/luci-app-gullix/compile V=s
+      #     cp bin/*.apk artifacts/

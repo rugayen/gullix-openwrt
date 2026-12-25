@@ -1,0 +1,77 @@
+<%# Dashboard: node status, links, recent activity %>
+<%
+local http = require "luci.http"
+local json = require "luci.jsonc"
+local sys = require "luci.sys"
+
+local function fetch(path)
+	local out = sys.exec(string.format("wget -q -O- --timeout=2 http://127.0.0.1:8787/api/%s", path))
+	if not out or #out == 0 then return nil end
+	return json.parse(out)
+end
+
+local status = fetch("status") or {}
+local devices = fetch("devices") or { items = {} }
+local services = fetch("services") or { items = {} }
+%>
+
+<h2 name="content"><%:Gullix Dashboard%></h2>
+
+<div class="cbi-section">
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Node%></label>
+		<div class="cbi-value-field">
+			<%= status.node or status.error or "core unreachable" %>
+			<% if status.running then %><span class="label success"><%:Running%></span>
+			<% else %><span class="label important"><%:Stopped%></span><% end %>
+		</div>
+	</div>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Node ID%></label>
+		<div class="cbi-value-field"><code><%= status.node_id or "-" %></code></div>
+	</div>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Active Links%></label>
+		<div class="cbi-value-field"><%= status.links or 0 %></div>
+	</div>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Version%></label>
+		<div class="cbi-value-field"><%= status.version or "-" %></div>
+	</div>
+</div>
+
+<div class="cbi-section" id="gullix-devices">
+	<h3><%:Trusted Devices (<%= #devices.items %> )%></h3>
+	<ul>
+		<% for _, d in ipairs(devices.items) do %>
+		<li><%= d.name %> (remote: <code><%= d.remote %></code>)
+			<% if d.trust == "trusted" then %><span class="label success"><%:trusted%></span>
+			<% elseif d.trust == "pending" then %><span class="label warning"><%:pending%></span>
+			<% else %><span class="label"><%= d.trust or "none" %></span><% end %>
+			<% if d.online then %><span class="label success"><%:online%></span><% end %></li>
+		<% end %>
+	</ul>
+</div>
+
+<div class="cbi-section" id="gullix-services">
+	<h3><%:Published Services (<%= #services.items %> )%></h3>
+	<ul>
+		<% for _, s in ipairs(services.items) do %>
+		<li><%= s.proto:upper() %> <%= s.local %> &rarr; peer <code><%= s.remote %></code></li>
+		<% end %>
+	</ul>
+</div>
+
+<script>
+	// refresh dashboard every 5s via LuCI's own JSON API (same origin)
+	setInterval(function () {
+		fetch('/cgi-bin/luci/admin/gullix/api/status', { cache: 'no-store' })
+			.then(function (r) { return r.json(); })
+			.then(function (d) {
+				if (d && d.node) {
+					var el = document.querySelector('#gullix-devices');
+				}
+			})
+			.catch(function () {});
+	}, 5000);
+</script>

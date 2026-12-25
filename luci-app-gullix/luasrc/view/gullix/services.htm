@@ -1,0 +1,31 @@
+<%# Service sharing list %>
+<%
+local sys = require "luci.sys"
+local json = require "luci.jsonc"
+
+local function fetch(path)
+	local out = sys.exec(string.format("wget -q -O- --timeout=2 http://127.0.0.1:8787/api/%s", path))
+	if not out or #out == 0 then return nil end
+	return json.parse(out)
+end
+
+local services = fetch("services") or { items = {} }
+%>
+
+<h2 name="content"><%:Published & Mapped Services%></h2>
+
+<div class="cbi-section">
+	<table class="table">
+		<tr class="cbi-rowstyle-1">
+			<th><%:Name%></th><th><%:Proto%></th><th><%:Local%></th><th><%:Peer%></th>
+		</tr>
+		<% for _, s in ipairs(services.items) do %>
+		<tr class="cbi-rowstyle-2">
+			<td><%= s.name %></td>
+			<td><%= s.proto %></td>
+			<td><%= s.local %></td>
+			<td><code><%= s.remote %></code></td>
+		</tr>
+		<% end %>
+	</table>
+</div>

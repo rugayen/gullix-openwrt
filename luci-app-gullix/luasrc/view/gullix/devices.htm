@@ -1,0 +1,34 @@
+<%# Device trust management %>
+<%
+local sys = require "luci.sys"
+local json = require "luci.jsonc"
+
+local function fetch(path)
+	local out = sys.exec(string.format("wget -q -O- --timeout=2 http://127.0.0.1:8787/api/%s", path))
+	if not out or #out == 0 then return nil end
+	return json.parse(out)
+end
+
+local devices = fetch("devices") or { items = {} }
+%>
+
+<h2 name="content"><%:Trusted Devices%></h2>
+
+<div class="cbi-section">
+	<table class="table">
+		<tr class="cbi-rowstyle-1">
+			<th><%:Name%></th><th><%:Remote Key%></th><th><%:Trust%></th><th><%:Online%></th><th><%:Actions%></th>
+		</tr>
+		<% for _, d in ipairs(devices.items) do %>
+		<tr class="cbi-rowstyle-2">
+			<td><%= d.name %></td>
+			<td><code><%= d.remote %></code></td>
+			<td><%= d.trust or "none" %></td>
+			<td><%= d.online and "&#10003;" or "&#10007;" %></td>
+			<td>
+				<a href="<%= luci.dispatcher.build_url('admin/gullix/devices') %>?trust=<%= d.remote %>">&raquo;</a>
+			</td>
+		</tr>
+		<% end %>
+	</table>
+</div>

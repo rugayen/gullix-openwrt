@@ -1,0 +1,22 @@
+{
+	"admin/services/gullix": {
+		"title": "Gullix",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "gullix/status"
+		}
+	},
+	"admin/services/gullix/devices": {
+		"title": "Devices",
+		"order": 61
+	},
+	"admin/services/gullix/services": {
+		"title": "Services",
+		"order": 62
+	},
+	"admin/services/gullix/settings": {
+		"title": "Settings",
+		"order": 63
+	}
+}

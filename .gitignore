@@ -1,0 +1,10 @@
+# build artifacts
+bin/
+*.apk
+*.ipk
+gullix-src/
+# go
+bridge/pb/*.pb.go
+# OS
+.DS_Store
+Thumbs.db
