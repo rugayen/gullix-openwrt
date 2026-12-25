@@ -32,46 +32,40 @@ jobs:
           done
           ls -l bin
 
-      - name: Craft .apk packages with apk-tools (no SDK needed)
+      - name: Craft .apk packages (apk-tools format)
         run: |
           set -e
           VER=26.3
+          mkdir -p release
 
-          # apk-tools static binary — apk build is the official packager;
-          # OpenWrt SDK is only required for cross-compiling native code,
-          # not for packaging pre-built files.
-          curl -sSL -o /tmp/apk-tools.apk https://dl-cdn.alpinelinux.org/alpine/v3.21/main/x86_64/apk-tools-static-2.14.15-r0.apk
-          mkdir -p /tmp/at && tar xzf /tmp/apk-tools.apk -C /tmp/at
-          APK=/tmp/at/sbin/apk.static
-          $APK --version
-
+          # apk-tools v2 has no 'apk build' (that was v1/abuild); packaging is
+          # tar.gz + .PKGINFO, identical to what abuild and the OpenWrt build
+          # system produce. No OpenWrt SDK needed for pre-built content.
           craft_bridge() {
             arch=$1
-            d=release/stage-bridge-$arch
-            rm -rf "$d"; mkdir -p "$d/usr/bin" "$d/etc/init.d" "$d/etc/config"
-            cp "bin/gullix-bridge-$arch" "$d/usr/bin/gullix-bridge"
-            cp files/etc/init.d/gullix "$d/etc/init.d/gullix"
-            cp files/etc/config/gullix "$d/etc/config/gullix"
-            size=$(du -sb "$d" | cut -f1)
-            printf 'pkgname: gullix-bridge\npkgver: %s-1\narch: %s\npkgdesc: Gullix HTTP->gRPC bridge for LuCI (procd + UCI)\npkglicense: AGPL-3.0\npkgmaintainer: rugayen\nsize: %s\n' "$VER" "$arch" "$size" > "$d/.PKGINFO"
-            (cd release && $APK build "stage-bridge-$arch")
-            mv release/gullix-bridge-*.apk "release/gullix-bridge_${VER}-1_${arch}.apk"
+            pkg=release/pkg-gullix-bridge
+            rm -rf "$pkg"; mkdir -p "$pkg/usr/bin" "$pkg/etc/init.d" "$pkg/etc/config"
+            cp "bin/gullix-bridge-$arch" "$pkg/usr/bin/gullix-bridge"
+            cp files/etc/init.d/gullix "$pkg/etc/init.d/gullix"
+            cp files/etc/config/gullix "$pkg/etc/config/gullix"
+            size=$(du -sb "$pkg" | cut -f1)
+            printf 'pkgname: gullix-bridge\npkgver: %s-1\narch: %s\npkgdesc: Gullix HTTP->gRPC bridge for LuCI (procd + UCI)\npkglicense: AGPL-3.0\npkgmaintainer: rugayen\nsize: %s\n' "$VER" "$arch" "$size" > "$pkg/.PKGINFO"
+            tar czf "release/gullix-bridge_${VER}-1_${arch}.apk" -C "$pkg" .
           }
 
           craft_luci() {
-            d=release/stage-luci
-            rm -rf "$d"
-            mkdir -p "$d/usr/lib/lua/luci/controller" "$d/usr/lib/lua/luci/model/cbi/gullix" "$d/usr/lib/lua/luci/view/gullix" "$d/usr/share/luci/menu.d"
-            cp luci-app-gullix/luasrc/controller/gullix.lua "$d/usr/lib/lua/luci/controller/"
-            cp luci-app-gullix/luasrc/model/cbi/gullix/settings.lua "$d/usr/lib/lua/luci/model/cbi/gullix/"
-            cp luci-app-gullix/luasrc/view/gullix/status.htm "$d/usr/lib/lua/luci/view/gullix/"
-            cp luci-app-gullix/luasrc/view/gullix/devices.htm "$d/usr/lib/lua/luci/view/gullix/"
-            cp luci-app-gullix/luasrc/view/gullix/services.htm "$d/usr/lib/lua/luci/view/gullix/"
-            cp luci-app-gullix/root/usr/share/luci/menu.d/gullix.json "$d/usr/share/luci/menu.d/"
-            size=$(du -sb "$d" | cut -f1)
-            printf 'pkgname: luci-app-gullix\npkgver: %s-1\narch: all\npkgdesc: LuCI web interface for Gullix\npkglicense: AGPL-3.0\npkgmaintainer: rugayen\nsize: %s\n' "$VER" "$size" > "$d/.PKGINFO"
-            (cd release && $APK build stage-luci)
-            mv release/luci-app-gullix-*.apk "release/luci-app-gullix_${VER}-1_all.apk"
+            pkg=release/pkg-luci-app-gullix
+            rm -rf "$pkg"
+            mkdir -p "$pkg/usr/lib/lua/luci/controller" "$pkg/usr/lib/lua/luci/model/cbi/gullix" "$pkg/usr/lib/lua/luci/view/gullix" "$pkg/usr/share/luci/menu.d"
+            cp luci-app-gullix/luasrc/controller/gullix.lua "$pkg/usr/lib/lua/luci/controller/"
+            cp luci-app-gullix/luasrc/model/cbi/gullix/settings.lua "$pkg/usr/lib/lua/luci/model/cbi/gullix/"
+            cp luci-app-gullix/luasrc/view/gullix/status.htm "$pkg/usr/lib/lua/luci/view/gullix/"
+            cp luci-app-gullix/luasrc/view/gullix/devices.htm "$pkg/usr/lib/lua/luci/view/gullix/"
+            cp luci-app-gullix/luasrc/view/gullix/services.htm "$pkg/usr/lib/lua/luci/view/gullix/"
+            cp luci-app-gullix/root/usr/share/luci/menu.d/gullix.json "$pkg/usr/share/luci/menu.d/"
+            size=$(du -sb "$pkg" | cut -f1)
+            printf 'pkgname: luci-app-gullix\npkgver: %s-1\narch: all\npkgdesc: LuCI web interface for Gullix\npkglicense: AGPL-3.0\npkgmaintainer: rugayen\nsize: %s\n' "$VER" "$size" > "$pkg/.PKGINFO"
+            tar czf "release/luci-app-gullix_${VER}-1_all.apk" -C "$pkg" .
           }
 
           for a in arm64 amd64 arm mips; do craft_bridge "$a"; done
