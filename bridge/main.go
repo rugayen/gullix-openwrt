@@ -21,6 +21,9 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
+// version is stamped at build time via -ldflags "-X main.version=26.3"
+var version = "dev"
+
 var (
 	corePort  = flag.Int("core-port", 9000, "core gRPC port")
 	listen    = flag.String("listen", "127.0.0.1:8787", "bridge listen address")
@@ -119,7 +122,7 @@ func main() {
 	mux.HandleFunc("/api/devices", handleDevices)
 	mux.HandleFunc("/api/services", handleServices)
 
-	log.Printf("gullix-bridge listening on %s -> core 127.0.0.1:%d", *listen, *corePort)
+	log.Printf("gullix-bridge %s listening on %s -> core 127.0.0.1:%d", version, *listen, *corePort)
 	if err := http.ListenAndServe(*listen, mux); err != nil {
 		log.Fatal(err)
 	}
