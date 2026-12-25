@@ -25,7 +25,7 @@ jobs:
         run: |
           export CGO_ENABLED=0 GOOS=linux GOARCH=${{ matrix.arch }}
           cd bridge
-          go mod download
+          go mod tidy
           go build -trimpath -o ../bin/gullix-bridge .
           chmod +x ../bin/gullix-bridge
 
