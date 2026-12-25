@@ -1,8 +1,8 @@
 <%# Dashboard: node status, links, recent activity %>
 <%
-local http = require "luci.http"
-local json = require "luci.jsonc"
 local sys = require "luci.sys"
+local json = require "luci.jsonc"
+local uci = require "luci.model.uci".cursor()
 
 local function fetch(path)
 	local out = sys.exec(string.format("wget -q -O- --timeout=2 http://127.0.0.1:8787/api/%s", path))
@@ -13,6 +13,8 @@ end
 local status = fetch("status") or {}
 local devices = fetch("devices") or { items = {} }
 local services = fetch("services") or { items = {} }
+local enabled = uci:get("gullix", "gullix", "enabled") or "0"
+local fw = sys.exec("uci show firewall 2>/dev/null | grep -c 'path=/etc/firewall.d/gullix.include'") or "0"
 %>
 
 <h2 name="content"><%:Gullix Dashboard%></h2>
@@ -38,6 +40,37 @@ local services = fetch("services") or { items = {} }
 		<label class="cbi-value-title"><%:Version%></label>
 		<div class="cbi-value-field"><%= status.version or "-" %></div>
 	</div>
+</div>
+
+<div class="cbi-section">
+	<h3><%:Service Control%></h3>
+	<p>
+		<a class="btn cbi-button cbi-button-apply" href="<%= luci.dispatcher.build_url('admin/gullix/service/start') %>"><%:Start%></a>
+		<a class="btn cbi-button cbi-button-reset" href="<%= luci.dispatcher.build_url('admin/gullix/service/stop') %>"><%:Stop%></a>
+		<a class="btn cbi-button cbi-button-reload" href="<%= luci.dispatcher.build_url('admin/gullix/service/restart') %>"><%:Restart%></a>
+	</p>
+	<p>
+		<form method="get" action="<%= luci.dispatcher.build_url('admin/gullix/service/toggle-autostart') %>">
+			<label>
+				<input type="checkbox" checked="<%= enabled == '1' and 'checked' or '' %>"
+					onclick="this.form.submit()" />
+				<%:Auto-start on boot%>
+			</label>
+		</form>
+	</p>
+</div>
+
+<div class="cbi-section">
+	<h3><%:Firewall Include%></h3>
+	<p>
+		<% if fw ~= "0" and fw ~= "" then %>
+			<span class="label success"><%:Installed%></span>
+			<a class="btn cbi-button cbi-button-reset" href="<%= luci.dispatcher.build_url('admin/gullix/firewall/remove') %>"><%:Remove Firewall Rules%></a>
+		<% else %>
+			<span class="label"><%:Not installed%></span>
+			<a class="btn cbi-button cbi-button-apply" href="<%= luci.dispatcher.build_url('admin/gullix/firewall/add') %>"><%:Add Firewall Rules%></a>
+		<% end %>
+	</p>
 </div>
 
 <div class="cbi-section" id="gullix-devices">

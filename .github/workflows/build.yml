@@ -56,16 +56,30 @@ jobs:
           craft_luci() {
             pkg=release/pkg-luci-app-gullix
             rm -rf "$pkg"
-            mkdir -p "$pkg/usr/lib/lua/luci/controller" "$pkg/usr/lib/lua/luci/model/cbi/gullix" "$pkg/usr/lib/lua/luci/view/gullix" "$pkg/usr/share/luci/menu.d"
+            mkdir -p "$pkg/usr/lib/lua/luci/controller" "$pkg/usr/lib/lua/luci/model/cbi/gullix" "$pkg/usr/lib/lua/luci/view/gullix" "$pkg/usr/share/luci/menu.d" "$pkg/etc/firewall.d"
             cp luci-app-gullix/luasrc/controller/gullix.lua "$pkg/usr/lib/lua/luci/controller/"
             cp luci-app-gullix/luasrc/model/cbi/gullix/settings.lua "$pkg/usr/lib/lua/luci/model/cbi/gullix/"
             cp luci-app-gullix/luasrc/view/gullix/status.htm "$pkg/usr/lib/lua/luci/view/gullix/"
             cp luci-app-gullix/luasrc/view/gullix/devices.htm "$pkg/usr/lib/lua/luci/view/gullix/"
             cp luci-app-gullix/luasrc/view/gullix/services.htm "$pkg/usr/lib/lua/luci/view/gullix/"
             cp luci-app-gullix/root/usr/share/luci/menu.d/gullix.json "$pkg/usr/share/luci/menu.d/"
+            # firewall include + lifecycle scripts (apk-tools v2 control part)
+            cp files/etc/firewall.d/gullix.include "$pkg/etc/firewall.d/gullix.include"
+            cp files/usr/share/gullix/post-install "$pkg/.post-install"
+            cp files/usr/share/gullix/pre-deinstall "$pkg/.pre-deinstall"
+            chmod +x "$pkg/.post-install" "$pkg/.pre-deinstall"
             size=$(du -sb "$pkg" | cut -f1)
             printf 'pkgname: luci-app-gullix\npkgver: %s-1\narch: all\npkgdesc: LuCI web interface for Gullix\npkglicense: AGPL-3.0\npkgmaintainer: rugayen\nsize: %s\n' "$VER" "$size" > "$pkg/.PKGINFO"
-            tar czf "release/luci-app-gullix_${VER}-1_all.apk" -C "$pkg" .
+            # official apk format: control.tar.gz (.PKGINFO + scripts) + data.tar.gz concatenated
+            ctl=release/ctl-luci
+            rm -rf "$ctl"; mkdir -p "$ctl"
+            cp "$pkg/.PKGINFO" "$pkg/.post-install" "$pkg/.pre-deinstall" "$ctl/"
+            chmod +x "$ctl/.post-install" "$ctl/.pre-deinstall"
+            rm -f release/luci-app-gullix_*.apk
+            tar czf release/luci-ctl.tar.gz -C "$ctl" .
+            tar czf release/luci-data.tar.gz -C "$pkg" .
+            cat release/luci-ctl.tar.gz release/luci-data.tar.gz > "release/luci-app-gullix_${VER}-1_all.apk"
+            rm -f release/luci-ctl.tar.gz release/luci-data.tar.gz
           }
 
           for a in arm64 amd64 arm mips; do craft_bridge "$a"; done
@@ -102,7 +116,12 @@ jobs:
 
             ### 包内容
             - **gullix-bridge**：HTTP/JSON → gRPC 桥，procd 托管 + UCI 配置（arm64/amd64/arm/mips）
-            - **luci-app-gullix**：LuCI 全套页面（arch-independent）
+            - **luci-app-gullix**：LuCI 全套页面（arch-independent），仪表盘含**启动/停止/重启按钮**与**自启动开关**
+
+            ### 防火墙规则（随包自动管理）
+            - 安装 luci-app-gullix 时自动注册防火墙 include（LuCI 8787 放行 LAN，核心 9000 屏蔽 WAN）
+            - 卸载 luci-app-gullix 时自动删除该防火墙配置
+            - 仪表盘/设置页也可手动添加/移除
 
             ### 说明
             - 纯原生 apk 包，不使用 Docker

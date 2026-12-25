@@ -10,10 +10,11 @@ gullix-openwrt/
 ├── files/                    # 安装到路由器的文件
 │   ├── etc/init.d/gullix    # procd 服务脚本
 │   ├── etc/config/gullix     # UCI 配置
-│   └── usr/bin/gullix-bridge # （构建产物）
+│   ├── etc/firewall.d/gullix.include  # 防火墙规则（随 luci 包安装/卸载）
+│   └── usr/share/gullix/     # .post-install / .pre-deinstall 生命周期脚本
 ├── luci-app-gullix/          # LuCI 应用包（独立 apk）
-│   ├── luasrc/controller/gullix.lua       # 菜单 + JSON API 端点
-│   ├── luasrc/view/gullix/                # 页面（仪表盘/设备/服务/设置）
+│   ├── luasrc/controller/gullix.lua       # 菜单 + JSON API + 服务控制端点
+│   ├── luasrc/view/gullix/                # 页面（仪表盘含启停按钮/自启开关/防火墙）
 │   ├── luasrc/model/cbi/gullix/settings.lua
 │   └── root/usr/share/luci/menu.d/gullix.json
 ├── bridge/                   # HTTP→gRPC bridge（Go），LuCI 经它访问核心
@@ -22,6 +23,13 @@ gullix-openwrt/
 ```
 
 架构：LuCI（Lua）→ HTTP/JSON（`127.0.0.1:8787`）→ bridge（Go）→ gRPC（`127.0.0.1:9000`）→ Gullix 核心。
+
+## LuCI 功能
+
+- **仪表盘**：节点状态 / 设备信任 / 服务共享
+- **服务控制**：启动 / 停止 / 重启按钮（调 `/etc/init.d/gullix`）
+- **自启动开关**：勾选即 `uci set gullix.enabled` + `init.d enable`（重启生效）
+- **防火墙规则**：安装 luci 包自动注册防火墙 include（`.post-install`），卸载自动删除（`.pre-deinstall`）；仪表盘也可手动添加/移除
 
 ## 包形态说明
 

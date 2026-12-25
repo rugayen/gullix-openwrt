@@ -1,0 +1,10 @@
+#!/bin/sh
+# luci-app-gullix .post-install: register firewall include on install/upgrade
+uci -q del firewall.gullix 2>/dev/null
+uci add firewall include >/dev/null 2>&1 || exit 0
+uci set firewall.@include[-1].name='gullix'
+uci set firewall.@include[-1].path='/etc/firewall.d/gullix.include'
+uci set firewall.@include[-1].enabled='1'
+uci commit firewall
+/etc/init.d/firewall reload 2>/dev/null || /etc/init.d/firewall restart 2>/dev/null
+exit 0

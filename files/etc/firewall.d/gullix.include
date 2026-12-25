@@ -1,0 +1,8 @@
+# Gullix firewall include — installed by luci-app-gullix .post-install,
+# removed by .pre-deinstall. Edit service ports here as needed.
+
+# LuCI bridge reachable from LAN (dashboard on router LAN IP)
+-A INPUT -i br-lan -p tcp --dport 8787 -j ACCEPT
+
+# Gullix core control port (loopback only by default; keep blocked from WAN)
+-A INPUT -p tcp --dport 9000 -j DROP
