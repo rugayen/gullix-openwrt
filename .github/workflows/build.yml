@@ -69,8 +69,15 @@ jobs:
           craft_luci
           ls -l release
 
+      - name: Upload apk artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: gullix-openwrt-apks
+          path: release/*.apk
+
       - name: Create release and upload assets
         uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/v')
         with:
           files: release/*.apk
           name: Gullix OpenWrt 25.12 v26.1
