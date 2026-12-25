@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 include $(INCLUDE_DIR)/package.mk
 
 PKG_NAME:=luci-app-gullix
-PKG_VERSION:=26.3
+PKG_VERSION:=26.4
 PKG_RELEASE:=1
 
 define Package/luci-app-gullix

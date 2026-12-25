@@ -40,8 +40,8 @@ gullix-openwrt/
 ## 部署（路由器上）
 
 ```sh
-apk add gullix-core_26.3-1_<arch>.apk
-apk add luci-app-gullix_26.3-1_<arch>.apk
+apk add gullix-core_26.4-1_<arch>.apk
+apk add luci-app-gullix_26.4-1_<arch>.apk
 uci set gullix.@gullix[0].enabled='1'
 uci set gullix.@gullix[0].portal_url='https://2t2t.top'
 uci commit gullix
@@ -64,7 +64,7 @@ LuCI 入口：**服务 → Gullix**（仪表盘 / 设备信任 / 服务共享 / 
 ```sh
 # 1) 交叉编译 bridge（4 架构）
 for a in arm64 amd64 arm mips; do
-  CGO_ENABLED=0 GOOS=linux GOARCH=$a go build -ldflags "-X main.version=26.3" -o bin/gullix-bridge-$a ./bridge
+  CGO_ENABLED=0 GOOS=linux GOARCH=$a go build -ldflags "-X main.version=26.4" -o bin/gullix-bridge-$a ./bridge
 done
 
 # 2) 打包：stage 目录（含 .PKGINFO）→ tar czf pkgname_ver_arch.apk -C stage .

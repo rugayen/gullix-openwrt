@@ -3,7 +3,7 @@ include $(INCLUDE_DIR)/host-build.mk
 include $(INCLUDE_DIR)/package.mk
 
 PKG_NAME:=gullix-core
-PKG_VERSION:=26.3
+PKG_VERSION:=26.4
 PKG_RELEASE:=1
 
 PKG_MAINTAINER:=Gullix OpenWrt <dev@example.com>
