@@ -47,14 +47,24 @@ LuCI 入口：**服务 → Gullix**（仪表盘 / 设备信任 / 服务共享 / 
 
 ## 构建
 
-宿主机需 Go ≥ 1.22（交叉编译用，`CGO_ENABLED=0` 纯静态）：
+**不需要 OpenWrt SDK**——apk-tools 本身就是打包器（`apk build`，与 Alpine abuild 同一底层）。SDK 只在需要为 OpenWrt **交叉编译原生代码**（musl libc / 内核头 / 工具链）时才必须；本项目的 bridge 是纯 Go 静态二进制（任意 Linux 上 `CGO_ENABLED=0 go build` 即得），LuCI 是纯 Lua 文件，两者都属"预编译文件 + 元数据"形态。
+
+宿主机需 Go ≥ 1.22（交叉编译用）：
 
 ```sh
-./scripts/build.sh
-# 产物：bin/gullix-core_<arch>.apk、bin/luci-app-gullix_<arch>.apk（OpenWrt 25.12 构建系统出 apk）
+# 1) 交叉编译 bridge（4 架构）
+for a in arm64 amd64 arm mips; do
+  CGO_ENABLED=0 GOOS=linux GOARCH=$a go build -ldflags "-X main.version=26.3" -o bin/gullix-bridge-$a ./bridge
+done
+
+# 2) apk-tools 打包（任意 Linux；路由器本机也行，apk-tools 自带）
+curl -LO https://dl-cdn.alpinelinux.org/alpine/v3.21/main/x86_64/apk-tools-static-2.14.15-r0.apk
+tar xzf apk-tools-static-2.14.15-r0.apk   # 得到 sbin/apk.static
+# 按上面的 craft_bridge/craft_luci 逻辑准备 stage 目录（含 .PKGINFO），然后：
+./sbin/apk.static build stage/gullix-bridge-arm64   # 产出 gullix-bridge-26.3-1.apk
 ```
 
-或推送本仓库到自己的 GitHub 后由 Actions 自动出包（见 `.github/workflows/build.yml`）。
+或推送本仓库到 GitHub 后由 Actions 自动完成（见 `.github/workflows/build.yml`）。
 
 ## 推送到自己的 GitHub
 
