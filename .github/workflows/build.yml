@@ -6,13 +6,12 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
-  build:
+  build-release:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [arm64, amd64, arm, mips]
     steps:
       - uses: actions/checkout@v4
 
@@ -22,85 +21,58 @@ jobs:
           go-version: '1.22'
           cache: false
 
-      - name: Cross-compile bridge (CGO disabled)
+      - name: Cross-compile bridge for all arches
         run: |
-          export CGO_ENABLED=0 GOOS=linux GOARCH=${{ matrix.arch }}
-          cd bridge
-          go mod tidy
-          go build -trimpath -o ../bin/gullix-bridge .
-          chmod +x ../bin/gullix-bridge
-          ls -l ../bin/gullix-bridge
-
-      - name: Upload binary
-        uses: actions/upload-artifact@v4
-        with:
-          name: bridge-${{ matrix.arch }}
-          path: bin/gullix-bridge
-
-  package:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Download all bridge binaries
-        uses: actions/download-artifact@v4
-        with:
-          path: bin
-          merge-multiple: true
+          set -e
+          mkdir -p bin
+          for a in arm64 amd64 arm mips; do
+            export CGO_ENABLED=0 GOOS=linux GOARCH=$a
+            (cd bridge && go mod tidy && go build -trimpath -o ../bin/gullix-bridge-$a .)
+            chmod +x bin/gullix-bridge-$a
+          done
+          ls -l bin
 
       - name: Craft .apk packages (apk-tools format)
         run: |
           set -e
           VER=26.1
-          REL=bin/release
-          mkdir -p "$REL"
+          mkdir -p release
 
-          craft_apk() {
-            local name=$1 arch=$2 payload=$3
-            local pkg="$REL/pkg-$name"
-            rm -rf "$pkg"; mkdir -p "$pkg"
-            ( cd "$pkg" && eval "$payload" )
-            local size=$(du -sb "$pkg" | cut -f1)
-            cat > "$pkg/.PKGINFO" <<EOF
-pkgname: $name
-pkgver: $VER-1
-arch: $arch
-pkgdesc: Gullix OpenWrt 25.12 component
-pkglicense: AGPL-3.0
-pkgmaintainer: rugayen
-size: $size
-EOF
-            tar czf "$REL/$name"_"$VER"-1_"$arch".apk -C "$pkg" .
+          craft_bridge() {
+            arch=$1
+            pkg=release/pkg-gullix-bridge
+            rm -rf "$pkg"; mkdir -p "$pkg/usr/bin" "$pkg/etc/init.d" "$pkg/etc/config"
+            cp "bin/gullix-bridge-$arch" "$pkg/usr/bin/gullix-bridge"
+            cp files/etc/init.d/gullix "$pkg/etc/init.d/gullix"
+            cp files/etc/config/gullix "$pkg/etc/config/gullix"
+            size=$(du -sb "$pkg" | cut -f1)
+            printf 'pkgname: gullix-bridge\npkgver: %s-1\narch: %s\npkgdesc: Gullix HTTP->gRPC bridge for LuCI (procd + UCI)\npkglicense: AGPL-3.0\npkgmaintainer: rugayen\nsize: %s\n' "$VER" "$arch" "$size" > "$pkg/.PKGINFO"
+            tar czf "release/gullix-bridge_${VER}-1_${arch}.apk" -C "$pkg" .
           }
 
-          # gullix-bridge_<arch>.apk: bridge + procd + UCI
-          for a in arm64 amd64 arm mips; do
-            craft_apk gullix-bridge "$a" "
-              mkdir -p pkg/usr/bin pkg/etc/init.d pkg/etc/config
-              cp $GITHUB_WORKSPACE/bin/gullix-bridge pkg/usr/bin/gullix-bridge
-              cp $GITHUB_WORKSPACE/files/etc/init.d/gullix pkg/etc/init.d/gullix
-              cp $GITHUB_WORKSPACE/files/etc/config/gullix pkg/etc/config/gullix"
-          done
+          craft_luci() {
+            pkg=release/pkg-luci-app-gullix
+            rm -rf "$pkg"
+            mkdir -p "$pkg/usr/lib/lua/luci/controller" "$pkg/usr/lib/lua/luci/model/cbi/gullix" "$pkg/usr/lib/lua/luci/view/gullix" "$pkg/usr/share/luci/menu.d"
+            cp luci-app-gullix/luasrc/controller/gullix.lua "$pkg/usr/lib/lua/luci/controller/"
+            cp luci-app-gullix/luasrc/model/cbi/gullix/settings.lua "$pkg/usr/lib/lua/luci/model/cbi/gullix/"
+            cp luci-app-gullix/luasrc/view/gullix/status.htm "$pkg/usr/lib/lua/luci/view/gullix/"
+            cp luci-app-gullix/luasrc/view/gullix/devices.htm "$pkg/usr/lib/lua/luci/view/gullix/"
+            cp luci-app-gullix/luasrc/view/gullix/services.htm "$pkg/usr/lib/lua/luci/view/gullix/"
+            cp luci-app-gullix/root/usr/share/luci/menu.d/gullix.json "$pkg/usr/share/luci/menu.d/"
+            size=$(du -sb "$pkg" | cut -f1)
+            printf 'pkgname: luci-app-gullix\npkgver: %s-1\narch: all\npkgdesc: LuCI web interface for Gullix\npkglicense: AGPL-3.0\npkgmaintainer: rugayen\nsize: %s\n' "$VER" "$size" > "$pkg/.PKGINFO"
+            tar czf "release/luci-app-gullix_${VER}-1_all.apk" -C "$pkg" .
+          }
 
-          # luci-app-gullix_all.apk: LuCI web UI (arch-independent)
-          craft_apk luci-app-gullix all "
-            mkdir -p pkg/usr/lib/lua/luci/controller pkg/usr/lib/lua/luci/model/cbi/gullix
-            mkdir -p pkg/usr/lib/lua/luci/view/gullix pkg/usr/share/luci/menu.d
-            cp $GITHUB_WORKSPACE/luci-app-gullix/luasrc/controller/gullix.lua pkg/usr/lib/lua/luci/controller/
-            cp $GITHUB_WORKSPACE/luci-app-gullix/luasrc/model/cbi/gullix/settings.lua pkg/usr/lib/lua/luci/model/cbi/gullix/
-            cp $GITHUB_WORKSPACE/luci-app-gullix/luasrc/view/gullix/status.htm pkg/usr/lib/lua/luci/view/gullix/
-            cp $GITHUB_WORKSPACE/luci-app-gullix/luasrc/view/gullix/devices.htm pkg/usr/lib/lua/luci/view/gullix/
-            cp $GITHUB_WORKSPACE/luci-app-gullix/luasrc/view/gullix/services.htm pkg/usr/lib/lua/luci/view/gullix/
-            cp $GITHUB_WORKSPACE/luci-app-gullix/root/usr/share/luci/menu.d/gullix.json pkg/usr/share/luci/menu.d/"
-
-          ls -l "$REL"
+          for a in arm64 amd64 arm mips; do craft_bridge "$a"; done
+          craft_luci
+          ls -l release
 
       - name: Create release and upload assets
         uses: softprops/action-gh-release@v2
         with:
-          files: bin/release/*.apk
-          generate_release_notes: true
+          files: release/*.apk
           name: Gullix OpenWrt 25.12 v26.1
           body: |
             ## Gullix OpenWrt 25.12 客户端（apk 包）
@@ -108,7 +80,6 @@ EOF
             ### 安装（路由器上）
 
             ```sh
-            # 按架构选择对应包
             apk add gullix-bridge_26.1-1_<arch>.apk
             apk add luci-app-gullix_26.1-1_all.apk
             uci set gullix.@gullix[0].enabled='1'
@@ -117,13 +88,12 @@ EOF
             /etc/init.d/gullix start
             ```
 
-            LuCI 入口：**服务 → Gullix**
+            LuCI 入口：**服务 → Gullix**（仪表盘 / 设备信任 / 服务共享 / 设置）
 
             ### 包内容
-            - **gullix-bridge**：HTTP/JSON → gRPC 桥（procd 托管，UCI 配置）+ init 脚本
-            - **luci-app-gullix**：LuCI 仪表盘 / 设备信任 / 服务共享 / 设置页
+            - **gullix-bridge**：HTTP/JSON → gRPC 桥，procd 托管 + UCI 配置（arm64/amd64/arm/mips）
+            - **luci-app-gullix**：LuCI 全套页面（arch-independent）
 
             ### 说明
             - 纯原生 apk 包，不使用 Docker
-            - Gullix 网络核心二进制需从上游源码编译（`gullix-source/Gullix-core-main`，go 1.27），放入 `/usr/bin/gullix-core` 后本桥即接入
-            - 核心 gRPC 端口默认 9000，bridge 默认 8787（UCI 可改）
+            - Gullix 网络核心二进制需从上游源码编译（go 1.27），放入 /usr/bin/gullix-core 后桥即接入；核心 gRPC 端口 9000，桥 8787（UCI 可改）
