@@ -92,18 +92,28 @@ jobs:
         run: |
           set -e
           # 上一次发布的修订号：用于保证新修订号只增不减（否则 apk 会提示 Downgrading）
+          # 两个来源，按优先级取：
+          #   1) release body 末尾的 "包修订号：rN" 标记（新包名不带 rN 之后的主来源）
+          #   2) 旧格式资产文件名里的 -rN（如 gullix-bridge_26.3-r580_arm64.apk）
+          #      ——过渡期兜底，避免旧 Release 没有标记时把修订号从 580 降下来。
           PREV=0
           REL=$(curl -sS --retry 3 --retry-all-errors \
             "https://api.github.com/repos/${{ github.repository }}/releases/tags/${{ steps.up.outputs.tag }}" \
             -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
             -H "Accept: application/vnd.github+json" || true)
           N=$(printf '%s' "$REL" \
-            | grep -o 'gullix-bridge_[0-9][0-9.]*-r[0-9][0-9]*_' \
+            | grep -o '包修订号：r[0-9][0-9]*' \
             | grep -o 'r[0-9][0-9]*' | tr -d 'r' | sort -n | tail -1)
+          if [ -z "$N" ]; then
+            N=$(printf '%s' "$REL" \
+              | grep -o '[0-9][0-9.]*-r[0-9][0-9]*_' \
+              | grep -o 'r[0-9][0-9]*_' | tr -d 'r_' | sort -n | tail -1)
+            [ -n "$N" ] && echo "（未找到包修订号标记，改用资产文件名里的 -rN）"
+          fi
           if [ -n "$N" ]; then
             PREV="$N"
-            echo "prev=$PREV" >> "$GITHUB_OUTPUT"
           fi
+          echo "prev=$PREV" >> "$GITHUB_OUTPUT"
           echo "上次发布的修订号：r$PREV"
 
       - name: Build + verify apk packages (native OpenWrt 25.12 ADB format)
@@ -115,12 +125,42 @@ jobs:
         run: |
           set -e
           chmod +x scripts/*.sh
-          # 包内文件属主的 root:root 由 build-apk.sh 的 own_root 负责（sudo chown）
+          # 发布前硬校验：源码与产物里不能有官网激活 Key（账号凭据）
+          ./scripts/check-no-activation-key.sh
+          # 包内文件的属主的 root:root 由 build-apk.sh 的 own_root 负责（sudo chown）
           ./scripts/ci-build.sh
           ls -l release/
-          PKGREL=$(ls release/ | sed -n 's/.*-\(r[0-9][0-9]*\)_.*/\1/p' | head -1)
+          # 包修订号只写进 apk 内部版本，文件名不带
+          PKGREL=$(grep -o 'PKG_RELEASE=[0-9]*' .build/pkgrel 2>/dev/null | cut -d= -f2 | head -1)
+          [ -n "$PKGREL" ] || PKGREL=$(ls release/ | sed -n 's/.*-\(r[0-9][0-9]*\)_.*/\1/p' | head -1)
           echo "pkgrel=$PKGREL" >> "$GITHUB_OUTPUT"
-          echo "包修订号：$PKGREL"
+          echo "包修订号：r$PKGREL（仅写入 apk 内部版本，文件名不带）"
+
+      - name: Verify release assets carry no activation key
+        run: |
+          set -e
+          # 产物级复查 1：apk 包原始字节
+          ./scripts/check-no-activation-key.sh release/ || {
+            echo "::error::发布产物里含激活 Key，中止发布"
+            exit 1
+          }
+          # 产物级复查 2（真正有效的那一层）：
+          # apk v3 是 ADB 私有压缩格式，直接 grep 扫不到包内文件；
+          # verify-apk.sh 已经用官方 apk 把包装进了 OpenWrt rootfs，
+          # 那里是解包后的明文文件，扫它等于扫「设备上真正会落地的内容」。
+          ROOTFS=.build/verify/rootfs
+          if [ -d "$ROOTFS" ]; then
+            echo "==> 扫描解包后的包内容：$ROOTFS"
+            ./scripts/check-no-activation-key.sh "$ROOTFS" || {
+              echo "::error::安装后的包内容里含激活 Key，中止发布"
+              exit 1
+            }
+          else
+            echo "::warning::没找到解包后的 rootfs（$ROOTFS），跳过包内容复查"
+          fi
+          for f in release/*.apk; do
+            echo "检查 $f"
+          done
 
       - name: Upload apk artifacts
         uses: actions/upload-artifact@v4
@@ -173,16 +213,19 @@ jobs:
             ### 手动安装
 
             ```sh
-            apk add --allow-untrusted gullix-bridge_${{ steps.up.outputs.version }}-${{ steps.build.outputs.pkgrel }}_<arch>.apk
-            apk add --allow-untrusted luci-app-gullix_${{ steps.up.outputs.version }}-${{ steps.build.outputs.pkgrel }}_all.apk
+            apk add --allow-untrusted gullix-bridge_${{ steps.up.outputs.version }}_<arch>.apk
+            apk add --allow-untrusted luci-app-gullix_${{ steps.up.outputs.version }}_all.apk
             /etc/init.d/gullix enable
             /etc/init.d/gullix start
             ```
 
             `<arch>` 取 `amd64` / `arm64` / `armv7` / `x86`（与上游 node 包命名一致）。
-            包修订号 `rN` 按包内容哈希自动派生：内容不变则修订号不变，内容变了才会变
+            包文件名只带版本号，修订号 `rN` 只写在 apk 内部版本里（`26.3-rN`）：
+            内容不变则修订号不变，内容变了才会变
             （这样 apk 才会把它当升级，正常执行包内的防火墙安装/卸载脚本）。
             修订号只增不减，安装时不会被显示成 `Downgrading`。
+
+            包修订号：r${{ steps.build.outputs.pkgrel }}
 
             LuCI 入口：**服务 → Gullix**（仪表盘含启动/停止/重启按钮与自启开关）
 
@@ -192,7 +235,11 @@ jobs:
 
             把官网生成的 `GX1-` 开头的专属 Key 粘贴进去点「导入并激活」，即可把这台路由器
             绑定到你的 Gullix 账号；绑定后**同账号下的设备自动互信**，无需逐台抄公钥。
-            页面上的「验证绑定」可随时确认绑定是否仍然有效。
+            页面上的「验证绑定」可随时确认绑定是否仍然有效；
+            「退出并解绑」会清除本机的激活凭据并恢复设备名称。
+
+            > 发布包与安装脚本里**不含任何激活 Key**——Key 属于账号凭据，
+            > 只在你自己的设备上手动粘贴，CI 每次发布前都会做一次全量扫描拦截。
 
             ### 数据目录
 

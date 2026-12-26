@@ -35,7 +35,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -231,6 +230,11 @@ func writeAccountFile(dir string, cred *accountCredential) error {
 
 // saveCoreName updates [CommonConfig] name in core.ini, mirroring upstream
 // devicename.Save: every other setting is preserved byte for byte.
+//
+// The quoting follows upstream gopkg.in/ini.v1 semantics: a value containing
+// '#' or ';' must be wrapped in backticks, otherwise the ini parser treats
+// the rest of the line as a comment and the core only sees the part before
+// '#'. Upstream devicename.Save uses the ini library, which does exactly that.
 func saveCoreName(dir, name string) error {
 	if !validDeviceName(name) {
 		return errors.New("设备名称无效")
@@ -256,7 +260,7 @@ func saveCoreName(dir, name string) error {
 		if !ok || !strings.EqualFold(key, "name") {
 			continue
 		}
-		lines[i] = "name = " + strconv.Quote(name)
+		lines[i] = "name = " + encodeINIValue(name)
 		changed = true
 		break
 	}
@@ -286,6 +290,16 @@ func saveCoreName(dir, name string) error {
 	return os.Rename(tmp, path)
 }
 
+// encodeINIValue quotes an ini value the way gopkg.in/ini.v1 does:
+// values containing '#' or ';' are wrapped in backticks, everything else is
+// written as a plain (unquoted) value.
+func encodeINIValue(value string) string {
+	if strings.ContainsAny(value, "#;") {
+		return "`" + strings.ReplaceAll(value, "`", "``") + "`"
+	}
+	return value
+}
+
 // splitINIKey splits "key = value" into its key and raw value.
 func splitINIKey(line string) (key, value string, ok bool) {
 	idx := strings.Index(line, "=")
@@ -293,6 +307,34 @@ func splitINIKey(line string) (key, value string, ok bool) {
 		return "", "", false
 	}
 	return strings.TrimSpace(line[:idx]), strings.TrimSpace(line[idx+1:]), true
+}
+
+// deviceTag mirrors upstream devicename.Tagged: the display name is the base
+// name plus an "#username" tag, truncated so the whole value stays within
+// devicename.MaxRunes runes.
+func deviceTag(base, username string) string {
+	base = strings.TrimSpace(strings.SplitN(base, "#", 2)[0])
+	if base == "" {
+		base = "我的OpenWrt路由器"
+	}
+	tag := ""
+	if username != "" {
+		tag = "#" + username
+	}
+	room := 64 - utf8.RuneCountInString(tag)
+	if room < 1 {
+		return ""
+	}
+	r := []rune(base)
+	if len(r) > room {
+		r = r[:room]
+	}
+	return strings.TrimSpace(string(r)) + tag
+}
+
+// baseDeviceName strips the account tag from a display name.
+func baseDeviceName(name string) string {
+	return strings.TrimSpace(strings.SplitN(name, "#", 2)[0])
 }
 
 // ---------------------------------------------------------------------------
@@ -308,6 +350,128 @@ type accountStatusResponse struct {
 	Name        string `json:"name"`
 	ActivatedAt string `json:"activated_at"`
 	PublicKey   string `json:"public_key"`
+}
+
+// handleAccountDeactivate unbinds this device from the account.
+//
+// The portal exposes no revoke endpoint (upstream only talks to
+// /api/device/challenge, /activate, /validate and /account-peers), so the
+// unbinding is done locally:
+//   - the credential file is removed, so the core stops reporting telemetry
+//     and stops pulling the account's other devices in as peers;
+//   - the "#username" tag is stripped from the device name in core.ini.
+//
+// The device record on the portal side can only be removed from the web
+// console; the local side is fully released here.
+func (s *server) handleAccountDeactivate(w http.ResponseWriter, _ *http.Request) {
+	cred, err := readAccountFile(s.client.dir)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, errors.New("此设备尚未激活，无需解绑"))
+		return
+	}
+
+	// 移除凭据：核心下次读取时就没有账号信息了
+	if err = os.Remove(accountPath(s.client.dir)); err != nil && !os.IsNotExist(err) {
+		writeErr(w, http.StatusInternalServerError, errors.New("删除激活凭据失败: "+err.Error()))
+		return
+	}
+
+	// 去掉设备名里的 #账号 后缀，恢复成未激活时的样子
+	_, _, name, err := accountIdentity(s.client.dir)
+	if err == nil {
+		if base := baseDeviceName(name); base != "" && base != name {
+			if err = saveCoreName(s.client.dir, base); err != nil {
+				writeErr(w, http.StatusInternalServerError, errors.New("已解绑，但恢复设备名称失败: "+err.Error()))
+				return
+			}
+		}
+	}
+
+	writeJSON(w, accountStatusResponse{
+		OK:        true,
+		Activated: false,
+		Username:  cred.Username,
+		Name:      baseDeviceName(name),
+	})
+}
+
+// handleNodeName renames this device.
+//
+// Upstream stores the display name in core.ini ([CommonConfig] name) and
+// tags it with the account username ("base#user"). Renaming therefore has to
+// write core.ini, not just the UCI setting, and the core has to pick the new
+// name up from there.
+func (s *server) handleNodeName(w http.ResponseWriter, r *http.Request) {
+	name, err := readNodeName(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+
+	// 账号已绑定时保留 #用户名 后缀（与上游 devicename.Tagged 一致）
+	username := ""
+	if cred, err := readAccountFile(s.client.dir); err == nil {
+		username = cred.Username
+	}
+	full := deviceTag(name, username)
+	if full == "" || !validDeviceName(full) {
+		writeErr(w, http.StatusBadRequest, errors.New("设备名称无效（最多 64 个字符，且不能包含 | = [ ] ; 等符号）"))
+		return
+	}
+
+	if err = saveCoreName(s.client.dir, full); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	// 凭据里的名字也跟着更新，保持与 core.ini 一致
+	if cred, err := readAccountFile(s.client.dir); err == nil && cred.Name != full {
+		cred.Name = full
+		_ = writeAccountFile(s.client.dir, cred)
+	}
+
+	writeJSON(w, map[string]any{
+		"ok":   true,
+		"name": full,
+		"base": baseDeviceName(full),
+	})
+}
+
+// readNodeName accepts the name as JSON ({"name": "..."}) or as a
+// urlencoded form field (name=...).
+func readNodeName(r *http.Request) (string, error) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, 8<<10))
+	if err != nil {
+		return "", errors.New("读取设备名称失败")
+	}
+	raw := strings.TrimSpace(string(body))
+	if raw == "" {
+		return "", errors.New("请输入设备名称")
+	}
+	if strings.HasPrefix(raw, "{") {
+		var payload struct {
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+			return "", errors.New("设备名称请求格式无效")
+		}
+		return strings.TrimSpace(payload.Name), nil
+	}
+	if idx := strings.Index(raw, "="); idx >= 0 {
+		key := strings.TrimSpace(raw[:idx])
+		value := raw[idx+1:]
+		if strings.Contains(value, "&") {
+			value = strings.SplitN(value, "&", 2)[0]
+		}
+		if key == "name" {
+			decoded, err := url.QueryUnescape(value)
+			if err != nil {
+				return "", errors.New("设备名称请求格式无效")
+			}
+			return strings.TrimSpace(decoded), nil
+		}
+	}
+	return raw, nil
 }
 
 // handleAccountStatus reports the local activation state.
@@ -396,9 +560,17 @@ func (s *server) handleAccountActivate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	warning := ""
-	if cred.Name != "" && cred.Name != name {
-		if err = saveCoreName(s.client.dir, cred.Name); err != nil {
-			warning = "绑定成功，但设备名称保存失败: " + err.Error()
+	// 官网返回的名字按上游 devicename.Tagged 的规则带上 "#用户名" 后缀，
+	// 这样核心与官网看到的设备名一致。
+	if cred.Name != "" {
+		tagged := deviceTag(cred.Name, cred.Username)
+		if tagged != "" && tagged != name {
+			if err = saveCoreName(s.client.dir, tagged); err != nil {
+				warning = "绑定成功，但设备名称保存失败: " + err.Error()
+			} else {
+				cred.Name = tagged
+				_ = writeAccountFile(s.client.dir, &cred)
+			}
 		}
 	}
 
@@ -479,8 +651,12 @@ func (s *server) handleAccountVerify(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, errors.New("设备认证响应与本机身份不匹配"))
 		return
 	}
-	if status.Name != "" && status.Name != name {
-		if err = saveCoreName(s.client.dir, status.Name); err != nil {
+	tagged := status.Name
+	if tagged != "" {
+		tagged = deviceTag(tagged, status.Username)
+	}
+	if tagged != "" && tagged != name {
+		if err = saveCoreName(s.client.dir, tagged); err != nil {
 			writeErr(w, http.StatusInternalServerError, errors.New("绑定有效，但设备名称保存失败: "+err.Error()))
 			return
 		}
@@ -489,7 +665,7 @@ func (s *server) handleAccountVerify(w http.ResponseWriter, r *http.Request) {
 		OK:          true,
 		Activated:   true,
 		Username:    status.Username,
-		Name:        status.Name,
+		Name:        tagged,
 		ActivatedAt: status.ActivatedAt,
 		PublicKey:   pub,
 	})

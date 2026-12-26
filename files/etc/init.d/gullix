@@ -43,7 +43,8 @@ get_node_name() {
 }
 
 get_portal_url() {
-	uci -q get gullix.@gullix[0].portal_url || echo "$PORTAL_URL_DEFAULT"
+	# 官网地址固定为官方控制台，不从 UCI 读取（设置页也不再提供修改框）
+	echo "$PORTAL_URL_DEFAULT"
 }
 
 # 把节点身份与账号凭据从旧的 tmpfs 目录迁移到持久化目录。
@@ -98,16 +99,52 @@ start_service() {
 	# 路由器重启后身份与「官网账号绑定」都会丢失。自动迁移到持久化目录。
 	data_dir=$(migrate_data_dir "$data_dir")
 
-	# 首次启动：建节点身份（上游 gullix-init，参数是 -dir/-name，不是 --data-dir）
-	if [ ! -f "$data_dir/config/core.ini" ] && [ -x "$INIT_BIN" ]; then
-		"$INIT_BIN" -dir "$data_dir" -name "$node_name" >/dev/null 2>&1 || true
-	fi
+# 首次启动：建节点身份（上游 gullix-init，参数是 -dir/-name，不是 --data-dir）
+if [ ! -f "$data_dir/config/core.ini" ] && [ -x "$INIT_BIN" ]; then
+	"$INIT_BIN" -dir "$data_dir" -name "$node_name" >/dev/null 2>&1 || true
+fi
 
-	# 核心配置缺失时不能启动（会反复 CONFIG_MISSING 崩溃）
-	if [ ! -f "$data_dir/config/core.ini" ]; then
-		logger -t gullix "缺少 $data_dir/config/core.ini，初始化失败，核心未启动"
-		return 1
-	fi
+# 核心配置缺失时不能启动（会反复 CONFIG_MISSING 崩溃）
+if [ ! -f "$data_dir/config/core.ini" ]; then
+	logger -t gullix "缺少 $data_dir/config/core.ini，初始化失败，核心未启动"
+	return 1
+fi
+
+# 节点名称同步：上游把显示名存在 core.ini 的 [CommonConfig] name，
+# 激活后还会带上 "#用户名" 后缀。只改 UCI 不会让核心改名，
+# 所以这里把 UCI 的节点名同步进 core.ini（保留 #账号 后缀）。
+sync_node_name() {
+	local ini="$1/config/core.ini" want="$2" cur base tagged newline
+
+	[ -f "$ini" ] || return 0
+	[ -n "$want" ] || want="$NODE_NAME_DEFAULT"
+
+	# 当前名字（取 [CommonConfig] 段里的 name，兼容 "…" 与 `…` 两种引号）
+	cur=$(sed -n '/^\[CommonConfig\]/,/^\[/p' "$ini" \
+		| sed -n 's/^[[:space:]]*name[[:space:]]*=[[:space:]]*//p' \
+		| head -1)
+	# 去掉包裹用的引号与反引号
+	cur=$(printf '%s' "$cur" | sed 's/^"//; s/"$//; s/^`//; s/`$//')
+	[ -n "$cur" ] || return 0
+
+	base=${cur%%#*}
+	tagged=""
+	case "$cur" in *#*) tagged="#${cur#*#}" ;; esac
+
+	[ "$base" = "$want" ] && return 0
+
+	# 写回：含 # 的值要用反引号包裹，否则 ini 解析器会把 # 之后当注释丢掉
+	newline="$want$tagged"
+	case "$newline" in
+		*'#'*|*';'*) newline="\`${newline}\`" ;;
+	esac
+
+	sed -i "s|^[[:space:]]*name[[:space:]]*=.*|name = ${newline}|" "$ini" 2>/dev/null || return 0
+	logger -t gullix "节点名称已更新为 $want"
+	return 0
+}
+
+sync_node_name "$data_dir" "$node_name"
 
 	sync_autostart
 

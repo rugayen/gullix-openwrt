@@ -10,7 +10,7 @@
 # 可选环境变量（管道用法：REPO=x VER=y sh install.sh）：
 #   REPO        GitHub 仓库（默认 rugayen/gullix-openwrt）
 #   VER         指定版本号（默认自动取最新 release，跟随上游）
-#   PORTAL_URL  门户地址（默认 https://2t2t.top；已有配置时不会覆盖）
+#   注意：官网地址是固定的（https://2t2t.top），不再通过环境变量或 UCI 配置。
 #
 # 行为：
 #   1. 预检（OpenWrt + apk + uci）
@@ -27,7 +27,6 @@
 set -e
 
 REPO="${REPO:-rugayen/gullix-openwrt}"
-PORTAL_URL="${PORTAL_URL:-https://2t2t.top}"
 TMP=/tmp/gullix-install.$$     # 带进程号，避免并发冲突
 
 cleanup() { rm -rf "$TMP"; }
@@ -134,16 +133,15 @@ log "版本：$TAG"
 # 4) 下载并安装
 # ----------------------------------------------------------------------------
 BASE="https://github.com/$REPO/releases/download/$TAG"   # 直链前缀（取不到时自动走 API / 代理兜底）
-PKGREL="${PKGREL:-r1}"
 
-# 从 release 资产清单里取真实包名：apk 包修订号 rN 会随包内容变化递增，
-# 写死 r1 会在包更新后下载到不存在的文件名，所以这里以清单为准。
+# 从 release 资产清单里取真实包名：包文件名只带版本号（修订号 rN 只在 apk 内部版本里），
+# 但仍以清单为准，避免上游改命名后下载不到。
 log "解析 release 资产包名..."
 fetch "https://api.github.com/repos/$REPO/releases/tags/$TAG" "$TMP/rel" >/dev/null 2>&1 || true
 BRIDGE_APK=$(sed -n 's/.*"name"[[:space:]]*:[[:space:]]*"\(gullix-bridge_[^"]*_'"$APKARCH"'\.apk\)".*/\1/p' "$TMP/rel" 2>/dev/null | head -1)
 LUCI_APK=$(sed -n 's/.*"name"[[:space:]]*:[[:space:]]*"\(luci-app-gullix_[^"]*_all\.apk\)".*/\1/p' "$TMP/rel" 2>/dev/null | head -1)
-[ -n "$BRIDGE_APK" ] || BRIDGE_APK="gullix-bridge_${VER}-${PKGREL}_${APKARCH}.apk"
-[ -n "$LUCI_APK" ]  || LUCI_APK="luci-app-gullix_${VER}-${PKGREL}_all.apk"
+[ -n "$BRIDGE_APK" ] || BRIDGE_APK="gullix-bridge_${VER}_${APKARCH}.apk"
+[ -n "$LUCI_APK" ]  || LUCI_APK="luci-app-gullix_${VER}_all.apk"
 
 # 资产 id（用于 GitHub API 资产接口兜底下载）
 asset_id() {  # asset_id <资产名>
@@ -194,7 +192,6 @@ else
     uci -q get gullix.@gullix[0] >/dev/null 2>&1 || {
         uci add gullix gullix >/dev/null
         uci set gullix.@gullix[0].enabled='1'
-        uci set gullix.@gullix[0].portal_url="$PORTAL_URL"
     }
 fi
 uci -q set gullix.@gullix[0].enabled='1' 2>/dev/null || true

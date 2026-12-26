@@ -74,9 +74,15 @@ fi
 [ -x "$APK_BIN" ] || { echo "!! APK_BIN 不可执行：$APK_BIN" >&2; exit 1; }
 
 PKGVER="$VER-r$PKG_RELEASE"      # apk 版本格式：数字.数字-r数字（26.3-r1）
+# 发布用的文件名不带修订号（rN）：修订号是 apk 内部版本的一部分，
+# 每次内容变化都会变，写进文件名会让下载链接对不上。
+FILEVER="$VER"
 UPSTREAM_URL="https://github.com/$UPSTREAM_REPO/releases/download/$UPSTREAM_TAG"
 
 mkdir -p "$OUT" "$WORK"
+
+# 供 CI 读取的修订号（发布文件名不带 rN，修订号只在这里与 apk 内部版本里）
+printf 'PKG_RELEASE=%s\n' "$PKG_RELEASE" > "$WORK/pkgrel"
 
 # 包内文件的属主必须归 root:root，否则装到设备上会变成 nobody:nogroup
 # （apk v3 的 ADB 格式会记录文件 uid/gid；CI 上以 runner 身份打包时会记成 runner）
@@ -148,7 +154,7 @@ for a in $ARCHS; do
 	install -m 0644 "$ROOT/files/etc/config/gullix" "$d/etc/config/gullix"
 	own_root "$d"
 
-	out="$OUT/gullix-bridge_${PKGVER}_${a}.apk"
+	out="$OUT/gullix-bridge_${FILEVER}_${a}.apk"
 	rm -f "$out"
 	"$APK_BIN" mkpkg -F "$d" -o "$out" \
 		-I name:gullix-bridge \
@@ -191,7 +197,7 @@ install -m 0755 "$ROOT/files/usr/share/gullix/post-install" "$d/usr/share/gullix
 install -m 0755 "$ROOT/files/usr/share/gullix/pre-deinstall" "$d/usr/share/gullix/pre-deinstall"
 own_root "$d"
 
-out="$OUT/luci-app-gullix_${PKGVER}_all.apk"
+out="$OUT/luci-app-gullix_${FILEVER}_all.apk"
 rm -f "$out"
 "$APK_BIN" mkpkg -F "$d" -o "$out" \
 	-I name:luci-app-gullix \

@@ -75,6 +75,21 @@
 					<span class="gx-pill blue"><i></i>自动互信</span>
 				</div>
 			</div>
+
+			<%# ---- 退出并解绑 ---- %>
+			<div class="gx-srow2">
+				<div class="gx-sico2"><svg><use href="#gx-i-power"></use></svg></div>
+				<div style="flex:1 1 220px;min-width:0">
+					<div class="gx-stitle">退出并解绑</div>
+					<div class="gx-sdesc">解除本机与账号的绑定，删除本地激活凭据并恢复设备名称；官网控制台里的设备记录需另行删除</div>
+				</div>
+				<div class="ctl">
+					<form method="post" action="<%= url(base .. "/account/deactivate") %>" style="display:inline">
+						<input type="hidden" name="token" value="<%= token %>" />
+						<button class="gx-btn sm danger" type="submit">退出并解绑</button>
+					</form>
+				</div>
+			</div>
 		<% else %>
 			<div class="gx-srow2">
 				<div class="gx-sico2"><svg><use href="#gx-i-link"></use></svg></div>
@@ -129,7 +144,7 @@
 				<div class="gx-sdesc">在 Gullix 网络中标识这台路由器</div>
 			</div>
 			<div class="ctl">
-				<span class="gx-pill blue"><i></i><%= pcdata(status.node ~= "" and status.node or node_name) %></span>
+				<span class="gx-pill blue"><i></i><%= pcdata(node_name) %></span>
 			</div>
 		</div>
 
@@ -245,8 +260,8 @@
 			<div class="gx-form">
 				<div class="gx-field">
 					<label for="gx-node-name">节点名称</label>
-					<input type="text" id="gx-node-name" name="node_name" value="<%= pcdata(node_name) %>" />
-					<div class="hint">这台路由器在 Gullix 网络中的名字</div>
+					<input type="text" id="gx-node-name" name="node_name" value="<%= pcdata(node_name_base or node_name) %>" />
+					<div class="hint">这台路由器在 Gullix 网络中的名字。保存时会写入核心配置并重启核心。</div>
 				</div>
 				<div class="gx-field">
 					<label for="gx-core-port">核心控制端口</label>
@@ -278,11 +293,6 @@
 					<div class="hint">核心日志输出级别</div>
 				</div>
 				<div class="gx-field">
-					<label for="gx-portal">官网地址</label>
-					<input type="text" id="gx-portal" name="portal_url" value="<%= pcdata(portal_url) %>" />
-					<div class="hint">账号控制台，用于获取激活 Key</div>
-				</div>
-				<div class="gx-field">
 					<label for="gx-enabled">开机自启</label>
 					<select id="gx-enabled" name="enabled">
 						<option value="1"<%= (autostart == "1") and ' selected="selected"' or "" %>>开启</option>
@@ -301,6 +311,31 @@
 	<div class="gx-info" style="margin-top:18px">
 		<svg><use href="#gx-i-info"></use></svg>
 		<div>核心版本 <%= pcdata(status.version ~= "" and status.version or "未知") %> · 最近更新 <%= pcdata(status.updated_at ~= "" and status.updated_at or "—") %></div>
+	</div>
+
+	<%# ---- 官网地址（固定展示，不可修改） ---- %>
+	<div class="gx-card">
+		<div class="gx-sect">官网</div>
+		<div class="gx-srow2">
+			<div class="gx-sico2"><svg><use href="#gx-i-link"></use></svg></div>
+			<div style="flex:1 1 220px;min-width:0">
+				<div class="gx-stitle">Gullix 官网</div>
+				<div class="gx-sdesc" style="font-family:ui-monospace,Menlo,Consolas,monospace"><%= pcdata(portal_url) %></div>
+			</div>
+			<div class="ctl">
+				<a class="gx-btn sm" href="<%= pcdata(portal_url) %>" target="_blank" rel="noopener">打开官网 ↗</a>
+			</div>
+		</div>
+		<div class="gx-srow2">
+			<div class="gx-sico2"><svg><use href="#gx-i-key"></use></svg></div>
+			<div style="flex:1 1 220px;min-width:0">
+				<div class="gx-stitle">账号控制台</div>
+				<div class="gx-sdesc">获取专属激活 Key、管理账号下的设备</div>
+			</div>
+			<div class="ctl">
+				<a class="gx-btn sm" href="<%= pcdata(portal_url) %>/account/login" target="_blank" rel="noopener">前往控制台 ↗</a>
+			</div>
+		</div>
 	</div>
 </div>
 

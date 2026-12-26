@@ -40,7 +40,7 @@ gullix-openwrt/
 | **总览** | Overview | 渐变「核心卡片」（运行状态 / 节点名 / 节点标识 / 核心版本 / 启停）、网络概况（在线设备 / 活跃服务 / 连接数 / 转发数 / 网络诊断）、我的设备、快捷访问、服务控制、防火墙与安全 |
 | **设备** | Devices | 「通过公钥连接设备」说明面板、全部/在线/离线筛选 + 关键字搜索、设备卡片（名称 / 地址 / 信任状态 / 延迟 / 转发数 / 公钥） |
 | **服务** | Services | 「我正在访问 N」/「我发布的服务 N」两栏、访问中的服务与本机发布的服务列表、协议 / 本机地址 / 对端信息 |
-| **设置** | Settings | **账号与专属 Key**（导入官网 GX1- 激活 Key / 验证绑定）、这台设备（公钥复制 / 节点名 / 数据目录 / 官网）、核心与信任（本地核心状态 / 重启核心 / 网络诊断 / 防火墙开关）、运行方式（开机自启开关 / IPv6 说明）、核心参数（节点名 / 端口 / 数据目录 / 日志级别 / 官网） |
+| **设置** | Settings | **账号与专属 Key**（导入官网 GX1- 激活 Key / 验证绑定 / 退出并解绑）、这台设备（公钥复制 / 节点名 / 数据目录）、核心与信任（本地核心状态 / 核心版本 / 重启核心 / 网络诊断 / 防火墙开关）、运行方式（开机自启开关 / IPv6 说明）、核心参数（节点名 / 端口 / 数据目录 / 日志级别）、页尾（核心版本 / 固定官网地址） |
 
 其它交互：
 
@@ -64,9 +64,17 @@ LuCI 路径：**服务 → Gullix 点对点网络 → 设置 → 账号与专属
 2. 粘贴到「导入专属 Key」输入框，点「导入并激活」；
 3. 页面顶部出现绿色提示「激活成功，账号 xxx 已绑定本机」，卡片状态变为**已激活**，
    并显示账号名、设备名与激活时间；
-4. 想确认绑定仍然有效，点「验证绑定」，会返回「绑定有效，账号 xxx · 激活于 …」。
+4. 想确认绑定仍然有效，点「验证绑定」，会返回「绑定有效，账号 xxx · 激活于 …」；
+5. 想解除绑定，点「**退出并解绑**」：主按钮会从「导入并激活」切换成「退出并解绑」，
+   点击后删除本机 `account.json`、把设备名恢复成不带 `#账号` 后缀的形式，
+   并重启核心。本机自此不再与该账号关联。
 
 失败时页面顶部显示红色提示（Key 格式不对、官网拒绝、网络不通等），不会留下半成品状态。
+
+> **关于「退出并解绑」的范围**：官网页面目前**没有**对外的设备撤销接口
+> （`/api/device/deactivate`、`/api/device/unbind` 等路径一律返回 405），
+> 所以这里的解绑是**本地解绑**：清掉本机的激活凭据并恢复设备名。
+> 官网控制台里那条设备记录需要另行在网页上手动删除。
 
 ### 底层做了什么
 
@@ -80,8 +88,29 @@ LuCI 本身没有账号体系，这段链路在 bridge 里按上游 `Gullix-core
 | 4 | 把凭据写入 `<data-dir>/config/account.json`（权限 0600），并把 `[CommonConfig] name` 更新为 `设备名#用户名` |
 | 5 | 核心按 `account.json` 上报绑定关系，同账号设备在 30s 内互相发现 |
 
-对应接口：`GET /api/account`（状态）、`POST /api/account/activate`（导入 Key）、`POST /api/account/verify`（校验绑定）。
-官网地址可在设置页「官网地址」或 UCI `gullix.@gullix[0].portal_url` 里改。
+对应接口：`GET /api/account`（状态）、`POST /api/account/activate`（导入 Key）、
+`POST /api/account/verify`（校验绑定）、`POST /api/account/deactivate`（退出并解绑）。
+
+官网地址**固定**为 <https://2t2t.top>，只在设置页底部只读展示，不提供修改框，
+UCI 里也没有 `portal_url` 选项。
+
+### 节点名称怎么改才真的生效
+
+设备显示名写在数据目录的 `config/core.ini` 里（`[CommonConfig] name`），
+LuCI 上看到的「节点名称」直接读的是**核心实际生效的值**（通过 bridge 调核心的
+`GetVersion` / 配置接口取回），不是 UCI 里的缓存。
+
+在设置页「核心参数 → 节点名称」改名时：
+
+1. 先校验长度（≤ 64 字符）与非法字符（不能含 `| = [ ] ;`）；
+2. 通过 `POST /api/node/name` 写进 `core.ini`；
+3. **写成功之后**才同步写 UCI `node_name`，并重启核心使其生效；
+4. 若已激活，名字会保留 `#账号` 后缀（与上游 `devicename.Tagged` 规则一致），
+   `#` 会被转义成反引号形式，避免被 ini 当成注释截断。
+
+改完刷新页面，「这台设备」与「核心参数」里显示的都是新名字。
+服务启动时还会把 UCI 的 `node_name` 再同步一次到 `core.ini`（保留 `#账号` 后缀），
+保证手工改过文件的情况也能收敛。
 
 > **数据目录必须放在持久化分区。** 节点身份（密钥对）和账号凭据都存在数据目录下，
 > 而 OpenWrt 的 `/var` 是 tmpfs 内存盘，重启就丢。本项目默认数据目录为 `/etc/gullix`（overlay 持久化），
@@ -123,6 +152,12 @@ OpenWrt 25.12 / ImmortalWrt 25.12 的 LuCI 已换成 **ucode 内核**（LuCI 26.
   「升级」，正常执行包内的 `.post-install` / `.pre-deinstall`（防火墙规则安装/卸载）。
   修订号**只增不减**：若新算出的哈希值比上次发布的修订号小，则取「上次 + 1」，
   避免 apk 把新包显示成 `Downgrading`（内容其实是新的）。
+- **发布出去的包文件名不带 `-rN`**：资产名是 `gullix-bridge_26.3_arm64.apk` /
+  `luci-app-gullix_26.3_all.apk`，修订号只写在 apk 的**内部版本**里（`26.3-rN`）。
+  原因：修订号每次内容变化都会变，写进文件名会让「同一个版本的下载链接」不停失效。
+  apk 的内部版本仍然保留 `-rN`，所以升级判定、防火墙安装/卸载脚本全都照常工作
+  （把 `gullix-bridge_26.3-r580_arm64.apk` 改名成 `gullix-bridge_26.3_arm64.apk` 后
+  `apk add` 依然认得出 `gullix-bridge-26.3-r580`）。
 - 打包前把暂存目录 `chown 0:0`：apk v3 的 ADB 格式会记录文件 uid/gid，
   否则装到设备上会变成 `nobody:nogroup`（目录权限失效，脚本跑不起来）。
 - 所有包在发布前都会用 **OpenWrt 25.12 官方 apk（apk-tools 3.0.5，从 x86/64 rootfs 里取出）真实安装一遍**，
@@ -154,8 +189,8 @@ curl -fsSL https://raw.githubusercontent.com/rugayen/gullix-openwrt/main/scripts
 ```
 
 脚本逻辑：识别 `uname -m` 架构（x86_64→amd64 / aarch64→arm64 / armv7*→armv7 / i386→x86）
-→ 取 GitHub 最新 release tag（跟随上游）→ **从 release 资产清单里读出真实包名**（`rN` 修订号按内容哈希自动派生）
-→ `apk add --allow-untrusted` → 显式补一次防火墙规则 → 检查/补装 `luci-lua-runtime`
+→ 取 GitHub 最新 release tag（跟随上游）→ **从 release 资产清单里读出真实包名**（清单为准，
+不写死版本号与修订号）→ `apk add --allow-untrusted` → 显式补一次防火墙规则 → 检查/补装 `luci-lua-runtime`
 → `uci set gullix.enabled='1'` + `init.d enable/start`。
 
 > apk 只在「包版本变化」时才执行包内 `.post-install`；同版本覆盖安装不会跑，
@@ -167,12 +202,12 @@ curl -fsSL https://raw.githubusercontent.com/rugayen/gullix-openwrt/main/scripts
 
 ```sh
 # 版本号见最新 release tag（跟随上游），架构按路由器实际选择
-apk add --allow-untrusted gullix-bridge_<ver>-r<N>_<arch>.apk
-apk add --allow-untrusted luci-app-gullix_<ver>-r<N>_all.apk
+# 包文件名只有版本号，不带 -rN（修订号在 apk 内部版本里）
+apk add --allow-untrusted gullix-bridge_<ver>_<arch>.apk
+apk add --allow-untrusted luci-app-gullix_<ver>_all.apk
 apk add --allow-untrusted luci-lua-runtime luci-compat   # LuCI 26.x 兼容层（精简固件需要）
 /usr/share/gullix/firewall.sh add                        # 同版本覆盖安装时 apk 不跑 post-install，手动补一次
 uci set gullix.@gullix[0].enabled='1'
-uci set gullix.@gullix[0].portal_url='https://2t2t.top'
 uci commit gullix
 /etc/init.d/gullix enable
 /etc/init.d/gullix start
@@ -209,6 +244,21 @@ VER=$VER ARCHS="$ARCHS" ./scripts/ci-build.sh
 谁产出的包能通过 OpenWrt 官方 apk 校验就用谁的产物；两个都不通过则直接失败、不发布。
 
 > bridge 用到的 protobuf 绑定已经生成好放在 `bridge/pb/`，CI 只需要 `go build`，不需要装 protoc。
+
+### 发布包里不会带激活 Key
+
+官网激活 Key（`GX1-` + 64 位十六进制）是**账号凭据**，绝不会出现在 GitHub Release 里。
+CI 在发布前有三道拦截：
+
+| 关口 | 做什么 |
+|---|---|
+| 源码级 | `scripts/check-no-activation-key.sh` 全量扫描仓库（`.git` / 构建目录除外），命中即中止 |
+| 产物级（原始字节） | 扫描 `release/*.apk` 本身 |
+| 产物级（安装后的真实内容） | apk v3 是 ADB 私有压缩格式，直接 grep 扫不进包内；校验步骤已用 OpenWrt 官方 apk 把包装进 rootfs，扫描那棵解包后的目录，等于扫「设备上真正会落地的内容」 |
+
+命中时只打印脱敏后的位置（`GX1-<REDACTED>`），不会把真 Key 抄进 CI 日志。
+
+Key 只在你自己的设备上手动粘贴：LuCI 设置页 →「账号与专属 Key」→ 粘贴 → 「导入并激活」。
 
 ## 桥与核心的通信约定（与上游一致）
 

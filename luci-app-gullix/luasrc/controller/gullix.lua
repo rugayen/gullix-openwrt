@@ -322,11 +322,17 @@ function index()
 	entry({ "admin", "services", "gullix", "settings", "save" },
 		post("settings_save")).leaf = true
 
-	-- 账号激活（导入官网 GX1- 专属 Key / 验证绑定）
+	-- 账号激活（导入官网 GX1- 专属 Key / 验证绑定 / 退出并解绑）
 	entry({ "admin", "services", "gullix", "account", "activate" },
 		post("account_activate")).leaf = true
 	entry({ "admin", "services", "gullix", "account", "verify" },
 		post("account_verify")).leaf = true
+	entry({ "admin", "services", "gullix", "account", "deactivate" },
+		post("account_deactivate")).leaf = true
+
+	-- 节点名称（写入 core.ini）
+	entry({ "admin", "services", "gullix", "node", "name" },
+		post("node_rename")).leaf = true
 end
 
 -- ---------------------------------------------------------------------------
@@ -409,10 +415,23 @@ function gullix_settings()
 	scope.core_port = cfg_get("core_port", "9000")
 	scope.bridge_port = cfg_get("bridge_port", "8787")
 	scope.data_dir = cfg_get("data_dir", "/etc/gullix")
-	scope.portal_url = cfg_get("portal_url", "https://2t2t.top")
 	scope.log_level = cfg_get("log_level", "info")
-	scope.node_name = cfg_get("node_name", "openwrt")
 	scope.listen_port = cfg_get("listen_port", "5502")
+
+	-- 官网地址：固定常量，只读展示，页面不提供修改框
+	-- （与 init.d 里的 PORTAL_URL_DEFAULT 保持一致）
+	local PORTAL_URL = "https://2t2t.top"
+	scope.portal_url = PORTAL_URL
+
+	-- 节点名称：核心实际生效的名字（写在 core.ini 里，激活后带 #账号 后缀）
+	scope.node_name = cfg_get("node_name", "openwrt")
+	if scope.status and scope.status.node ~= "" then
+		scope.node_name = scope.status.node
+	elseif scope.account and scope.account.name and scope.account.name ~= "" then
+		scope.node_name = scope.account.name
+	end
+	-- 输入框里只放基础名（去掉 #账号 后缀），避免用户自己再带一遍
+	scope.node_name_base = (scope.node_name:gsub("#.*$", ""))
 
 	-- 账号激活状态
 	local acct, aerr = api_get("account")
@@ -510,7 +529,7 @@ function settings_save()
 	local http = require "luci.http"
 
 	local numeric = { core_port = true, bridge_port = true, listen_port = true }
-	local fields = { "core_port", "bridge_port", "listen_port", "portal_url", "log_level", "node_name" }
+	local fields = { "core_port", "bridge_port", "listen_port", "log_level" }
 	local warn = ""
 
 	for _, f in ipairs(fields) do
@@ -538,6 +557,25 @@ function settings_save()
 		end
 	end
 
+	-- 节点名称：真正生效靠写 core.ini（上游把显示名存在那里），
+	-- 只改 UCI 的话核心读到的还是旧名字。
+	local node_name = http.formvalue("node_name")
+	if node_name ~= nil and node_name ~= "" then
+		node_name = node_name:gsub("^%s+", ""):gsub("%s+$", "")
+		if node_name == "" then
+			warn = "节点名称不能为空，已保留原设置"
+		elseif node_name:find("[|=\\[\\];]") or #node_name > 64 then
+			warn = "节点名称含非法字符或过长（最多 64 个字符，不能包含 | = [ ] ;），已保留原设置"
+		else
+			local data, err = api_post("node/name", string.format('{"name":"%s"}', node_name), 30)
+			if data then
+				cfg_set("node_name", node_name)
+			else
+				warn = "节点名称保存失败：" .. (err or "未知错误")
+			end
+		end
+	end
+
 	local en = http.formvalue("enabled")
 	if en ~= nil then
 		cfg_set("enabled", (en == "1") and "1" or "0")
@@ -551,6 +589,28 @@ function settings_save()
 	else
 		http_redirect_msg(BASE .. "/settings", MSG_OK, "设置已保存并生效")
 	end
+end
+
+-- 节点改名（单独入口：只改 core.ini 里的显示名，核心重启后生效）
+function node_rename()
+	local http = require "luci.http"
+
+	local name = (http.formvalue("name") or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	if name == "" then
+		http_redirect_msg(BASE .. "/settings", MSG_ERR, "节点名称不能为空")
+		return
+	end
+
+	local data, err = api_post("node/name", string.format('{"name":"%s"}', name), 30)
+	if not data then
+		http_redirect_msg(BASE .. "/settings", MSG_ERR, err or "改名失败")
+		return
+	end
+
+	cfg_set("node_name", name)
+	sh(INITD .. " restart >/dev/null 2>&1")
+	sh("sleep 2")
+	http_redirect_msg(BASE .. "/settings", MSG_OK, "节点名称已更新为 " .. (data.name or name))
 end
 
 -- ---------------------------------------------------------------------------
@@ -601,4 +661,20 @@ function account_verify()
 	end
 	http_redirect_msg(BASE .. "/settings", MSG_OK,
 		string.format("绑定有效，账号 %s · 激活于 %s", data.username or "未知", data.activated_at or "未知"))
+end
+
+-- 退出并解绑：删除本机的账号凭据，设备名恢复成未激活时的样子
+function account_deactivate()
+	local data, err = api_post("account/deactivate", "{}", 30)
+	if not data then
+		http_redirect_msg(BASE .. "/settings", MSG_ERR, err or "解绑失败")
+		return
+	end
+
+	-- 核心需要重新加载身份与账号状态
+	sh(INITD .. " restart >/dev/null 2>&1")
+	sh("sleep 2")
+
+	http_redirect_msg(BASE .. "/settings", MSG_OK,
+		string.format("已退出并解绑账号 %s，本机不再与该账号关联", data.username or "未知"))
 end

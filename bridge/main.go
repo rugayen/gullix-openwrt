@@ -92,13 +92,29 @@ func parseINI(path string) (map[string]map[string]string, error) {
 		}
 		key := strings.TrimSpace(line[:idx])
 		val := strings.TrimSpace(line[idx+1:])
-		val = strings.Trim(val, "\"")
+		val = decodeINIValue(val)
 		if _, ok := out[section]; !ok {
 			out[section] = map[string]string{}
 		}
 		out[section][key] = val
 	}
 	return out, nil
+}
+
+// decodeINIValue 还原 ini 值的引号包裹：
+//   "…"  双引号形式（上游 desktopinit 初始化时写的就是这种）
+//   `…`  反引号形式（上游 devicename.Save 写含 # 的名字时用这种）
+// 不剥引号的话，名字会带上引号显示。
+func decodeINIValue(val string) string {
+	if len(val) >= 2 {
+		if val[0] == '`' && val[len(val)-1] == '`' {
+			return strings.ReplaceAll(val[1:len(val)-1], "``", "`")
+		}
+		if val[0] == '"' && val[len(val)-1] == '"' {
+			return val[1 : len(val)-1]
+		}
+	}
+	return val
 }
 
 func readIdentity(dir string) (*identity, error) {
@@ -228,7 +244,6 @@ type statusResponse struct {
 	Network   string `json:"network"`
 	UpdatedAt string `json:"updated_at"`
 }
-
 type deviceItem struct {
 	Name    string `json:"name"`
 	Remote  string `json:"remote"`
@@ -348,12 +363,31 @@ func (s *server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	if cfg, err := s.coreConfig(); err == nil && cfg != nil {
 		out.Node = cfg.Name
 		out.NodeID = cfg.PublicKey
-		out.Version = "gullix-core"
-	} else {
-		out.Node = "unknown"
+	}
+	if v, err := s.coreVersion(); err == nil && v != "" {
+		out.Version = v
 	}
 
 	writeJSON(w, out)
+}
+
+// coreVersion asks the running core for its build version
+// (JettyNat.CoreEngine/GetVersion), e.g. "v26.3 (commit 2ca1cdf)".
+func (s *server) coreVersion() (string, error) {
+	cl, err := s.client.client()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := s.callContext()
+	defer cancel()
+	resp, err := cl.GetVersion(ctx, &pb.NullRequest{})
+	if err != nil {
+		return "", fmt.Errorf("GetVersion: %w", err)
+	}
+	if resp == nil || resp.Version == "" {
+		return "", fmt.Errorf("core returned an empty version")
+	}
+	return resp.Version, nil
 }
 
 func (s *server) handleDevices(w http.ResponseWriter, _ *http.Request) {
@@ -497,6 +531,10 @@ func main() {
 	mux.HandleFunc("/api/account", srv.handleAccountStatus)
 	mux.HandleFunc("/api/account/activate", srv.handleAccountActivate)
 	mux.HandleFunc("/api/account/verify", srv.handleAccountVerify)
+	mux.HandleFunc("/api/account/deactivate", srv.handleAccountDeactivate)
+
+	// 节点名称（写入 core.ini，核心重启后生效）
+	mux.HandleFunc("/api/node/name", srv.handleNodeName)
 
 	log.Printf("gullix-bridge %s listening on %s (data-dir %s)", version, *listen, *dataDir)
 	if err := http.ListenAndServe(*listen, mux); err != nil {
