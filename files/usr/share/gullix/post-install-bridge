@@ -1,0 +1,14 @@
+#!/bin/sh
+# gullix-bridge .post-install: 升级后重启服务
+#
+# 升级会替换 /usr/bin/gullix-bridge 与 /etc/init.d/gullix，
+# 但正在运行的进程还是旧版本，不重启的话新的互联逻辑（灯塔/STUN 自动补齐、
+# 同账号互信同步、连接保活）不会生效。
+#
+# 只在包版本变化时执行 apk 内的 .post-install，所以这里是安全的。
+[ -x /etc/init.d/gullix ] || exit 0
+
+# 给核心一点时间把旧进程收干净，避免重启时端口占用导致启动失败。
+sleep 1
+/etc/init.d/gullix restart >/dev/null 2>&1 || true
+exit 0

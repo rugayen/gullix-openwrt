@@ -179,7 +179,8 @@ for a in $ARCHS; do
 		-I license:AGPL-3.0-only \
 		-I maintainer:rugayen \
 		-I "url:https://github.com/$UPSTREAM_REPO" \
-		-I origin:gullix-openwrt
+		-I origin:gullix-openwrt \
+		-s post-install:"$ROOT/files/usr/share/gullix/post-install-bridge"
 	restore_owner "$d"
 	echo "==> $out ($(wc -c <"$out") 字节)"
 done
