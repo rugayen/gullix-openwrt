@@ -1,6 +1,59 @@
 # Gullix OpenWrt 客户端（OpenWrt 25.12 + LuCI，apk 包）
 
-参考 [Gullix-Development-Team/Gullix](https://github.com/Gullix-Development-Team/Gullix)（Go 网络核心 + 本机 TLS gRPC 控制接口，默认 `127.0.0.1:9000`）为 OpenWrt 25.12 打造的路由器端客户端。
+> **上游项目**：[Gullix-Development-Team/Gullix](https://github.com/Gullix-Development-Team/Gullix)
+> （Go 网络核心 + 本机 TLS gRPC 控制接口，默认 `127.0.0.1:9000`）
+>
+> **官网控制台**：<https://2t2t.top>（签发 `GX1-` 专属激活 Key，地址固定，只读展示）
+>
+> 本仓库是在上游核心之上，为 **OpenWrt 25.12** 打造的路由器端客户端：
+> LuCI 中文界面 + 原生 apk 包（纯原生运行，**不使用 Docker**）。
+
+---
+
+## 安装方式
+
+### 一键安装（推荐）
+
+路由器上直接执行（自动识别架构 → 拉取最新发布 → apk 安装 → 自启 → 启动）：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/rugayen/gullix-openwrt/main/scripts/install.sh | sh
+```
+
+脚本逻辑：识别 `uname -m` 架构（x86_64→amd64 / aarch64→arm64 / armv7*→armv7 / i386→x86）
+→ 取 GitHub 最新 release tag（跟随上游）→ **从 release 资产清单里读出真实包名**（清单为准，
+不写死版本号与修订号）→ `apk add --allow-untrusted` → 显式补一次防火墙规则 → 检查/补装 `luci-lua-runtime`
+→ `uci set gullix.enabled='1'` + `init.d enable/start`。
+
+> apk 只在「包版本变化」时才执行包内 `.post-install`；同版本覆盖安装不会跑，
+> 所以一键安装脚本在 `apk add` 之后会再显式调用一次 `firewall.sh add`（幂等）。
+> 下载环节按「GitHub 直链 → GitHub API 资产接口 → 本机 openclash/clash 代理」逐档兜底，
+> 挂了代理的路由器通常只有 API 通道是通的。
+
+### 手动安装
+
+从 [Releases](https://github.com/rugayen/gullix-openwrt/releases) 下载对应架构的包，
+再在路由器上执行：
+
+```sh
+# 版本号见最新 release（跟随上游），架构按路由器实际选择
+# 包文件名直接用上游产品版本号（如 26.3.0），修订号 rN 只在 apk 内部版本里
+apk add --allow-untrusted gullix-bridge_<ver>_<arch>.apk
+apk add --allow-untrusted luci-app-gullix_<ver>_all.apk
+apk add --allow-untrusted luci-lua-runtime luci-compat   # LuCI 26.x 兼容层（精简固件需要）
+/usr/share/gullix/firewall.sh add                        # 同版本覆盖安装时 apk 不跑 post-install，手动补一次
+uci set gullix.@gullix[0].enabled='1'
+uci commit gullix
+/etc/init.d/gullix enable
+/etc/init.d/gullix start
+```
+
+> 离线安装：把两个 `.apk` scp 到路由器再 `apk add --allow-untrusted ./xxx.apk`。
+> 本项目包**未签名**（没有 OpenWrt 官方私钥），必须带 `--allow-untrusted`。
+
+安装完成后 LuCI 入口：**服务 → Gullix**（仪表盘 / 设备 / 服务 / 设置）。
+
+---
 
 ## 组成
 
@@ -212,44 +265,6 @@ fw4 根本不认（会报 `specifies unknown option 'name'`）。因此本项目
 脚本会先探测区域是否存在（`lan` / `wan`），区域不存在就不建对应规则，避免 fw4 整条跳过。
 安装 luci 包时 `.post-install` 自动添加，卸载时 `.pre-deinstall` 自动删除；
 一键安装脚本在 `apk add` 之后还会显式补一次（同版本覆盖安装时 apk 不会执行包内脚本）。
-
-## 在线安装（一键）
-
-路由器上直接执行（自动识别架构 → 拉取最新发布 → apk 安装 → 自启 → 启动）：
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/rugayen/gullix-openwrt/main/scripts/install.sh | sh
-```
-
-脚本逻辑：识别 `uname -m` 架构（x86_64→amd64 / aarch64→arm64 / armv7*→armv7 / i386→x86）
-→ 取 GitHub 最新 release tag（跟随上游）→ **从 release 资产清单里读出真实包名**（清单为准，
-不写死版本号与修订号）→ `apk add --allow-untrusted` → 显式补一次防火墙规则 → 检查/补装 `luci-lua-runtime`
-→ `uci set gullix.enabled='1'` + `init.d enable/start`。
-
-> apk 只在「包版本变化」时才执行包内 `.post-install`；同版本覆盖安装不会跑，
-> 所以一键安装脚本在 `apk add` 之后会再显式调用一次 `firewall.sh add`（幂等）。
-> 下载环节按「GitHub 直链 → GitHub API 资产接口 → 本机 openclash/clash 代理」逐档兜底，
-> 挂了代理的路由器通常只有 API 通道是通的。
-
-## 部署（路由器上，手动）
-
-```sh
-# 版本号见最新 release（跟随上游），架构按路由器实际选择
-# 包文件名直接用上游产品版本号（如 26.3.0），修订号 rN 只在 apk 内部版本里
-apk add --allow-untrusted gullix-bridge_<ver>_<arch>.apk
-apk add --allow-untrusted luci-app-gullix_<ver>_all.apk
-apk add --allow-untrusted luci-lua-runtime luci-compat   # LuCI 26.x 兼容层（精简固件需要）
-/usr/share/gullix/firewall.sh add                        # 同版本覆盖安装时 apk 不跑 post-install，手动补一次
-uci set gullix.@gullix[0].enabled='1'
-uci commit gullix
-/etc/init.d/gullix enable
-/etc/init.d/gullix start
-```
-
-> 离线安装：把两个 `.apk` scp 到路由器再 `apk add --allow-untrusted ./xxx.apk`。
-> 本项目包**未签名**（没有 OpenWrt 官方私钥），必须带 `--allow-untrusted`。
-
-LuCI 入口：**服务 → Gullix**（仪表盘 / 设备 / 服务 / 设置）。
 
 ## 构建（自动跟随上游）
 
