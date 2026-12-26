@@ -1,9 +1,8 @@
-name: Build & Release Gullix OpenWrt packages
+name: Auto-follow upstream Gullix release
 
 on:
-  push:
-    branches: [main]
-    tags: ['v*']
+  schedule:
+    - cron: '0 3 * * *'   # daily 03:00 UTC: check upstream, build+publish if changed
   workflow_dispatch:
 
 permissions:
@@ -15,6 +14,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Resolve upstream version
+        id: up
+        run: |
+          set -e
+          TAG=$(curl -sS https://api.github.com/repos/Gullix-Development-Team/Gullix/releases/latest \
+            | python3 -c "import json,sys; print(json.load(sys.stdin)['tag_name'])")
+          VER=${TAG#v}
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "upstream latest: $TAG (pkgver $VER-1)"
+
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
@@ -24,10 +33,11 @@ jobs:
       - name: Cross-compile bridge for all arches
         run: |
           set -e
+          VER="${{ steps.up.outputs.version }}"
           mkdir -p bin
           for a in arm64 amd64 arm mips; do
             export CGO_ENABLED=0 GOOS=linux GOARCH=$a
-            (cd bridge && go mod tidy && go build -trimpath -ldflags "-X main.version=26.4" -o ../bin/gullix-bridge-$a .)
+            (cd bridge && go mod tidy && go build -trimpath -ldflags "-X main.version=$VER" -o ../bin/gullix-bridge-$a .)
             chmod +x bin/gullix-bridge-$a
           done
           ls -l bin
@@ -35,12 +45,9 @@ jobs:
       - name: Craft .apk packages (apk-tools format)
         run: |
           set -e
-          VER=26.4
+          VER="${{ steps.up.outputs.version }}"
           mkdir -p release
 
-          # apk-tools v2 has no 'apk build' (that was v1/abuild); packaging is
-          # tar.gz + .PKGINFO, identical to what abuild and the OpenWrt build
-          # system produce. No OpenWrt SDK needed for pre-built content.
           craft_bridge() {
             arch=$1
             pkg=release/pkg-gullix-bridge
@@ -92,37 +99,33 @@ jobs:
           name: gullix-openwrt-apks
           path: release/*.apk
 
-      - name: Create release and upload assets
+      - name: Publish release tracking upstream tag
         uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/v')
         with:
           files: release/*.apk
-          name: Gullix OpenWrt 25.12 ${{ github.ref_name }}
+          tag_name: v${{ steps.up.outputs.version }}
+          name: Gullix OpenWrt 25.12 (upstream ${{ steps.up.outputs.version }})
           body: |
-            ## Gullix OpenWrt 25.12 客户端（apk 包）
+            自动跟随上游 [Gullix-Development-Team/Gullix](https://github.com/Gullix-Development-Team/Gullix) 最新 release（${{ steps.up.outputs.version }}）编译发布。
 
             ### 安装（路由器上）
 
             ```sh
-            apk add gullix-bridge_26.3-1_<arch>.apk
-            apk add luci-app-gullix_26.3-1_all.apk
+            apk add gullix-bridge_${{ steps.up.outputs.version }}-1_<arch>.apk
+            apk add luci-app-gullix_${{ steps.up.outputs.version }}-1_all.apk
             uci set gullix.@gullix[0].enabled='1'
             uci commit gullix
             /etc/init.d/gullix enable
             /etc/init.d/gullix start
             ```
 
-            LuCI 入口：**服务 → Gullix**（仪表盘 / 设备信任 / 服务共享 / 设置）
+            LuCI 入口：**服务 → Gullix**（仪表盘含启动/停止/重启按钮与自启动开关）
 
             ### 包内容
             - **gullix-bridge**：HTTP/JSON → gRPC 桥，procd 托管 + UCI 配置（arm64/amd64/arm/mips）
-            - **luci-app-gullix**：LuCI 全套页面（arch-independent），仪表盘含**启动/停止/重启按钮**与**自启动开关**
-
-            ### 防火墙规则（随包自动管理）
-            - 安装 luci-app-gullix 时自动注册防火墙 include（LuCI 8787 放行 LAN，核心 9000 屏蔽 WAN）
-            - 卸载 luci-app-gullix 时自动删除该防火墙配置
-            - 仪表盘/设置页也可手动添加/移除
+            - **luci-app-gullix**：LuCI 全套页面；安装自动注册防火墙 include，卸载自动删除
 
             ### 说明
             - 纯原生 apk 包，不使用 Docker
-            - Gullix 网络核心二进制需从上游源码编译（go 1.27），放入 /usr/bin/gullix-core 后桥即接入；核心 gRPC 端口 9000，桥 8787（UCI 可改）
+            - 版本号 = 上游 tag（去 v 前缀），无需手动维护
+            - Gullix 网络核心二进制需从上游源码编译（go 1.27）放入 /usr/bin/gullix-core；核心 gRPC 9000，桥 8787（UCI 可改）
