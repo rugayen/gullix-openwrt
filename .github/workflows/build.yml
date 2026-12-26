@@ -1,12 +1,22 @@
 name: Auto-follow upstream Gullix release
 
 on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
   schedule:
     - cron: '0 */2 * * *'   # 每 2 小时检查上游，有新版本就编译发布
   workflow_dispatch:
 
 permissions:
   contents: write
+
+# 定时任务与 push 触发可能撞车，串行排队，避免同时覆盖同一个 release 的资产
+concurrency:
+  group: gullix-build-release
+  cancel-in-progress: false
 
 env:
   ARCHS: "amd64 arm64 armv7 x86"
@@ -154,6 +164,20 @@ jobs:
             （这样 apk 才会把它当升级，正常执行包内的防火墙安装/卸载脚本）。
 
             LuCI 入口：**服务 → Gullix**（仪表盘含启动/停止/重启按钮与自启开关）
+
+            ### 导入官网专属激活 Key（GX1-）
+
+            路径：**服务 → Gullix 点对点网络 → 设置 → 账号与专属 Key**
+
+            把官网生成的 `GX1-` 开头的专属 Key 粘贴进去点「导入并激活」，即可把这台路由器
+            绑定到你的 Gullix 账号；绑定后**同账号下的设备自动互信**，无需逐台抄公钥。
+            页面上的「验证绑定」可随时确认绑定是否仍然有效。
+
+            ### 数据目录
+
+            节点身份与账号凭据默认保存在 `/etc/gullix`（持久化分区）。
+            注意不要改成 `/var/...` 或 `/tmp/...`——OpenWrt 上它们是内存盘，重启会丢账号绑定。
+            从旧版本升级时会自动把 `/var/lib/gullix` 里的身份与凭据迁移过来。
 
             ### 包内容
 
