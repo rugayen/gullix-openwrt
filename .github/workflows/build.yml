@@ -2,7 +2,7 @@ name: Auto-follow upstream Gullix release
 
 on:
   schedule:
-    - cron: '0 3 * * *'   # daily 03:00 UTC: check upstream, build+publish if changed
+    - cron: '0 */2 * * *'   # every 2 hours: check upstream, build+publish if changed
   workflow_dispatch:
 
 permissions:
