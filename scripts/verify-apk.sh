@@ -27,14 +27,16 @@ RFS="$WORK/rootfs"
 if [ ! -x "$RFS/usr/bin/apk" ]; then
 	echo "==> 下载 OpenWrt $OW_VER ($OW_TARGET) rootfs（约 5MB，用于取官方 apk）"
 	rm -rf "$RFS"; mkdir -p "$RFS"
+	# 目录名是 x86/64，但文件名里是 x86-64
+	OW_TARGET_FILE=$(echo "$OW_TARGET" | tr '/' '-')
 	curl -fsSL --retry 3 --retry-all-errors \
-		"https://downloads.openwrt.org/releases/$OW_VER/targets/$OW_TARGET/openwrt-$OW_VER-$OW_TARGET-rootfs.tar.gz" \
+		"https://downloads.openwrt.org/releases/$OW_VER/targets/$OW_TARGET/openwrt-$OW_VER-$OW_TARGET_FILE-rootfs.tar.gz" \
 		-o "$WORK/rootfs.tar.gz"
 	tar xzf "$WORK/rootfs.tar.gz" -C "$RFS"
 fi
 
-LOADER="$RFS/lib/ld-musl-x86_64.so.1"
-[ -x "$LOADER" ] || { echo "!! 找不到 musl loader：$LOADER" >&2; exit 1; }
+LOADER=$(find "$RFS/lib" -maxdepth 1 -name 'ld-musl-*.so.1' | head -1)
+[ -x "$LOADER" ] || { echo "!! 找不到 musl loader（$RFS/lib/ld-musl-*.so.1）" >&2; exit 1; }
 
 LIBPATH="$RFS/lib:$RFS/usr/lib"
 [ -d "$RFS/usr/lib/x86_64-linux-musl" ] && LIBPATH="$LIBPATH:$RFS/usr/lib/x86_64-linux-musl"
@@ -55,7 +57,8 @@ fail=0
 for f in "$OUT"/*.apk; do
 	[ -f "$f" ] || continue
 	echo "==> 校验 $f"
-	if ! owapk --root "$TESTROOT" --allow-untrusted --no-network --force-no-chroot add "$f"; then
+	if ! owapk --root "$TESTROOT" --allow-untrusted --no-network --force-no-chroot \
+			--force-non-repository add "$f"; then
 		echo "!! 安装失败：$f" >&2
 		fail=1
 		continue

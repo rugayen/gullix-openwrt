@@ -118,10 +118,10 @@ is_installed luci-app-gullix && UPGRADE=1
 
 MODE="全新安装"; [ "$UPGRADE" = 1 ] && MODE="升级"
 log "apk add（$MODE）..."
-# 本项目包未签名，必须 --allow-untrusted；顺带放宽 world/仓库检查以适配精简固件
-apk add --allow-untrusted --force-missing-repositories "$TMP/bridge.apk" "$TMP/luci.apk" \
-    || apk add --allow-untrusted "$TMP/bridge.apk" "$TMP/luci.apk" \
-    || apk add --allow-untrusted --force-broken-world "$TMP/bridge.apk" "$TMP/luci.apk" \
+# 本项目包未签名且来自本地文件，必须 --allow-untrusted（+ --force-non-repository）
+apk add --allow-untrusted --force-non-repository --force-missing-repositories "$TMP/bridge.apk" "$TMP/luci.apk" \
+    || apk add --allow-untrusted --force-non-repository "$TMP/bridge.apk" "$TMP/luci.apk" \
+    || apk add --allow-untrusted --force-non-repository --force-broken-world "$TMP/bridge.apk" "$TMP/luci.apk" \
     || fail "apk 安装失败（检查网络、剩余空间，以及 /etc/apk/arch 与包架构是否匹配）"
 
 # ----------------------------------------------------------------------------
