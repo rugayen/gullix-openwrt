@@ -12,7 +12,9 @@ gullix-openwrt/
 │   └── usr/share/gullix/     # firewall.sh + .post-install / .pre-deinstall
 ├── luci-app-gullix/          # LuCI 应用包（独立 apk）
 │   ├── luasrc/controller/gullix.lua       # 菜单注册 + 页面 + POST 动作
-│   └── luasrc/view/gullix/                # 仪表盘 / 设备 / 服务 / 设置
+│   └── luasrc/view/gullix/                # 总览 / 设备 / 服务 / 设置
+│   │   ├── style.inc.htm                   # 共享样式表（仿官方客户端视觉规范）
+│   │   └── nav.inc.htm                     # 共享顶部子导航
 ├── bridge/                   # HTTP→gRPC bridge（Go），LuCI 经它访问核心
 │   ├── main.go               # TLS + x-gullix-key 鉴权的真实 gRPC 客户端
 │   ├── pb/                   # 上游生成好的 protobuf 绑定（JettyNat.CoreEngine）
@@ -30,13 +32,24 @@ gullix-openwrt/
 
 ## LuCI 功能
 
-- **仪表盘**：节点名 / Node ID / 活跃连接 / 转发数 / 网络诊断，页面每 5 秒自动刷新
+界面**对齐官方 Gullix Linux / Windows 客户端（Flutter）**的布局与配色，全中文：
+
+| 页面 | 对应客户端页 | 内容 |
+|---|---|---|
+| **总览** | Overview | 渐变「核心卡片」（运行状态 / 节点名 / 节点标识 / 核心版本 / 启停）、网络概况（在线设备 / 活跃服务 / 连接数 / 转发数 / 网络诊断）、我的设备、快捷访问、服务控制、防火墙与安全 |
+| **设备** | Devices | 「通过公钥连接设备」说明面板、全部/在线/离线筛选 + 关键字搜索、设备卡片（名称 / 地址 / 信任状态 / 延迟 / 转发数 / 公钥） |
+| **服务** | Services | 「我正在访问 N」/「我发布的服务 N」两栏、访问中的服务与本机发布的服务列表、协议 / 本机地址 / 对端信息 |
+| **设置** | Settings | 这台设备（公钥复制 / 节点名 / 数据目录 / 官网）、核心与信任（本地核心状态 / 重启核心 / 网络诊断 / 防火墙开关）、运行方式（开机自启开关 / IPv6 说明）、核心参数（节点名 / 端口 / 数据目录 / 日志级别 / 官网） |
+
+其它交互：
+
 - **服务控制**：启动 / 停止 / 重启按钮（POST + CSRF token，调用 `/etc/init.d/gullix`）
-- **自启动开关**：一键切换，同时写 UCI `enabled` 与 `/etc/init.d/gullix enable|disable`
-- **防火墙规则**：仪表盘可添加/移除；安装 luci 包自动添加，卸载自动删除
-- **设备页**：已连接节点（可信 / 待确认 / 未信任、在线状态、延迟）
-- **服务页**：已发布的转发（协议 / 本地地址 / 对端）
-- **设置页**：节点名、核心 gRPC 端口、桥端口、数据目录、日志级别、账号门户、自启开关
+- **自启动开关**：设置页一键切换，同时写 UCI `enabled` 与 `/etc/init.d/gullix enable|disable`
+- **防火墙规则**：总览页与设置页均可添加/移除；安装 luci 包自动添加，卸载自动删除
+- **自动刷新**：总览页每 5 秒拉一次 `/api/status` 刷新统计数值
+
+视觉规范取自官方客户端：主色 `#3778EE`、强调绿 `#23A77C`、正文 `#202B42`、次要 `#8995AA`，
+卡片圆角 18px、指标字号 30px、状态胶囊 7px 圆角；并提供跟随系统的深色模式。
 
 ## LuCI 26.x 适配要点（踩过的坑）
 
@@ -50,6 +63,10 @@ OpenWrt 25.12 / ImmortalWrt 25.12 的 LuCI 已换成 **ucode 内核**（LuCI 26.
 | 模板渲染 | `http.include("gullix/status")` | `require("luci.template").render("gullix/status", scope)` |
 | 菜单 | `menu.d/*.json`（会与控制器打架） | 只用控制器 `entry()` 注册（`服务 → Gullix`） |
 | 写操作 | GET 链接 | `post(...)` 动作 + 表单里的 `token`（CSRF） |
+| 模板输出 | 以为 `<%= %>` 会转义 | **不转义**，要转义得显式 `pcdata(x)`；`<%: ... %>` 反而是字面文本 |
+| GET 参数 | `http.formvalue()` 读查询串 | 兼容层不解析 GET 查询串，需自己读 `http.getenv("QUERY_STRING")` |
+| 变量命名 | 随意取名 | **`filter` 等 Lua 内置函数名会被全局覆盖**，scope 变量要避开（如 `dev_filter`） |
+| 共享片段 | `include "x"` | 片段文件名要带扩展名：`include "gullix/style.inc"` → `style.inc.htm` |
 
 > 关键点：**任何控制器在 `require` 阶段抛错，会让整个 LuCI（含登录页）返回 500**。
 > 所以控制器里所有 `require` 都放在函数体内，`index()` 里只做 `entry()` 注册。

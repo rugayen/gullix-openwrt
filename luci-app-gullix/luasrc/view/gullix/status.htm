@@ -1,212 +1,284 @@
-<%# LuCI dashboard for the Gullix P2P core -%>
+<%# Gullix 总览页 —— 仿照官方客户端「总览」页布局 -%>
 <%include "header"%>
-<%
-local st = status or {}
-local dev_list = devices or {}
-local svc_list = services or {}
-local has_err = (err ~= nil and err ~= "")
-%>
+<%include "gullix/style.inc"%>
 
-<h2 name="content"><%:Gullix Dashboard%></h2>
+<h2 name="content" style="display:none">总览</h2>
 
-<% if has_err then %>
-<div class="alert alert-warning" role="alert">
-	<strong><%:Bridge error%>:</strong> <%= pcdata(err) %>
-</div>
-<% end %>
+<div class="gx-wrap">
+	<%include "gullix/nav.inc"%>
 
-<div class="cbi-section">
-	<div class="cbi-map-descr">
-		<h3><%:Status%></h3>
+	<div class="gx-head">
+		<div>
+			<h1 class="gx-title">连接你的每一处</h1>
+			<div class="gx-sub">在这里，照看你的设备、服务与每一次连接。</div>
+		</div>
+		<div class="gx-head-actions">
+			<form method="post" action="<%= url(base .. "/service/restart") %>" style="display:inline">
+				<input type="hidden" name="token" value="<%= token %>" />
+				<button class="gx-btn" type="submit"><svg><use href="#gx-i-refresh"></use></svg>重新连接</button>
+			</form>
+		</div>
 	</div>
-	<div class="cbi-value">
-		<label class="cbi-value-title"><%:Node Name%></label>
-		<div class="cbi-value-field">
-			<strong id="gullix-node"><%= pcdata(st.node or "-") %></strong>
+
+	<% if err then %>
+		<div class="gx-info bad">
+			<svg><use href="#gx-i-info"></use></svg>
+			<div><strong>本地核心暂时不可用</strong><br /><%= pcdata(err) %></div>
+		</div>
+	<% end %>
+
+	<%# ---- 核心卡片（渐变） ---- %>
+	<div class="gx-core">
+		<div class="gx-core-top">
+			<div class="gx-core-ico"><svg><use href="#gx-i-shield"></use></svg></div>
+			<div style="flex:1;min-width:0">
+				<div class="gx-core-h1"><% if core_running then %>你的连接，已就绪<% else %>让连接，从这里开始<% end %></div>
+				<div class="gx-core-h2">
+					<% if core_running then %>
+						核心正在本机运行 · 由你掌握连接
+					<% else %>
+						启动本地核心，安全连接你的设备
+					<% end %>
+				</div>
+			</div>
+			<span class="gx-pill <%= core_running and "ok" or "off" %>" id="gx-core-pill"><i></i><%= core_running and "运行中" or "未启动" %></span>
+		</div>
+		<div class="gx-core-bot">
+			<svg><use href="#gx-i-pc"></use></svg>
+			<span class="gx-core-node" id="gx-node"><%= pcdata(status.node ~= "" and status.node or "未命名节点") %></span>
+			<span class="gx-pill off"><i></i>节点标识 <%= pcdata(status.node_id ~= "" and status.node_id:sub(1, 10) or "—") %></span>
+			<span class="gx-pill blue"><i></i>核心版本 <%= pcdata(status.version ~= "" and status.version or "未知") %></span>
+			<span style="flex:1"></span>
 			<% if core_running then %>
-				<span class="label success" id="gullix-core-state"><%:Core Running%></span>
+				<form method="post" action="<%= url(base .. "/service/stop") %>" style="display:inline">
+					<input type="hidden" name="token" value="<%= token %>" />
+					<button class="gx-btn danger" type="submit"><svg><use href="#gx-i-stop"></use></svg>停止核心</button>
+				</form>
 			<% else %>
-				<span class="label important" id="gullix-core-state"><%:Core Stopped%></span>
-			<% end %>
-			<% if bridge_running then %>
-				<span class="label success"><%:Bridge Running%></span>
-			<% else %>
-				<span class="label important"><%:Bridge Stopped%></span>
+				<form method="post" action="<%= url(base .. "/service/start") %>" style="display:inline">
+					<input type="hidden" name="token" value="<%= token %>" />
+					<button class="gx-btn primary" type="submit"><svg><use href="#gx-i-power"></use></svg>启动核心</button>
+				</form>
 			<% end %>
 		</div>
 	</div>
-	<div class="cbi-value">
-		<label class="cbi-value-title"><%:Node ID (Public Key)%></label>
-		<div class="cbi-value-field"><code><%= pcdata(st.node_id or "-") %></code></div>
-	</div>
-	<div class="cbi-value">
-		<label class="cbi-value-title"><%:Active Links%></label>
-		<div class="cbi-value-field" id="gullix-links"><%= pcdata(st.links or 0) %></div>
-	</div>
-	<div class="cbi-value">
-		<label class="cbi-value-title"><%:Published Forwards%></label>
-		<div class="cbi-value-field" id="gullix-forwards"><%= pcdata(st.forwards or 0) %></div>
-	</div>
-	<div class="cbi-value">
-		<label class="cbi-value-title"><%:Network%></label>
-		<div class="cbi-value-field"><pre style="margin:0;white-space:pre-wrap"><%= pcdata(st.network or "-") %></pre></div>
-	</div>
-	<div class="cbi-value">
-		<label class="cbi-value-title"><%:Updated At%></label>
-		<div class="cbi-value-field"><%= pcdata(st.updated_at or "-") %></div>
-	</div>
-</div>
 
-<div class="cbi-section">
-	<div class="cbi-map-descr">
-		<h3><%:Service Control%></h3>
+	<%# ---- 两栏：网络概况 / 我的设备 ---- %>
+	<div class="gx-cols">
+		<div class="gx-card">
+			<div class="gx-sect">网络概况</div>
+			<div class="gx-metrics">
+				<div class="gx-metric">
+					<div style="display:flex;align-items:flex-start">
+						<div class="gx-metric-v" id="gx-online"><%= online_count %></div>
+						<div style="flex:1"></div>
+						<svg class="gx-metric-ico"><use href="#gx-i-dev"></use></svg>
+					</div>
+					<div class="gx-metric-l">在线设备</div>
+				</div>
+				<div class="gx-divider"></div>
+				<div class="gx-metric">
+					<div style="display:flex;align-items:flex-start">
+						<div class="gx-metric-v" id="gx-svc"><%= accessing_count %></div>
+						<div style="flex:1"></div>
+						<svg class="gx-metric-ico g"><use href="#gx-i-swap"></use></svg>
+					</div>
+					<div class="gx-metric-l">活跃服务</div>
+				</div>
+			</div>
+			<div class="gx-foot">共 <%= dev_count %> 台设备 · <%= published_count %> 项本地发布 · <%= accessing_count %> 项正在访问</div>
+			<div style="margin-top:16px">
+				<div class="gx-stat">
+					<svg><use href="#gx-i-hub"></use></svg>
+					<div><span class="sv" id="gx-links"><%= status.links %></span> <span class="sl">条连接</span></div>
+					<div style="flex:1"></div>
+					<div><span class="sv" id="gx-fwd"><%= status.forwards %></span> <span class="sl">个转发</span></div>
+				</div>
+				<div class="gx-stat">
+					<svg><use href="#gx-i-speed"></use></svg>
+					<div class="sl" id="gx-network"><%= pcdata(status.network ~= "" and status.network or "等待核心上报网络概况") %></div>
+				</div>
+			</div>
+		</div>
+
+		<div class="gx-card">
+			<div class="gx-sect">
+				<span>我的设备</span>
+				<a class="gx-act" href="<%= url(base .. "/devices") %>">查看全部 →</a>
+			</div>
+			<% if #devices == 0 then %>
+				<div class="gx-empty">
+					<div class="ei"><svg><use href="#gx-i-dev"></use></svg></div>
+					<div class="et">还没有连接设备</div>
+					<div class="ed">添加另一台电脑或硬件节点，开始第一次连接。</div>
+				</div>
+			<% else %>
+				<% for i = 1, math.min(3, #devices) do %>
+					<% local d = devices[i] %>
+					<div class="gx-drow">
+						<div class="gx-dico <%= d.online and "on" or "" %>">
+							<% if d.icon == "nas" then %><svg><use href="#gx-i-nas"></use></svg>
+							<% elseif d.icon == "router" then %><svg><use href="#gx-i-router"></use></svg>
+							<% else %><svg><use href="#gx-i-pc"></use></svg><% end %>
+						</div>
+						<div class="gx-dmain">
+							<div class="gx-dname"><%= pcdata(d.name) %></div>
+							<div class="gx-dmeta">
+								<% if d.online then %>
+									<%= d.forward %> 项活跃转发 · 点击查看详情
+								<% else %>
+									设备暂时离线
+								<% end %>
+							</div>
+						</div>
+						<span class="gx-pill <%= d.online and "ok" or "off" %>"><i></i><%= d.status_text %></span>
+						<svg style="width:17px;height:17px;color:#A4ADBC"><use href="#gx-i-chev"></use></svg>
+					</div>
+				<% end %>
+				<div style="margin-top:14px">
+					<a class="gx-btn wide" href="<%= url(base .. "/devices") %>"><svg><use href="#gx-i-plus"></use></svg>连接另一台设备</a>
+				</div>
+			<% end %>
+		</div>
 	</div>
-	<div class="cbi-value">
-		<label class="cbi-value-title"><%:Service%></label>
-		<div class="cbi-value-field">
-			<form method="post" action="<%= url(base .. '/service/start') %>" style="display:inline-block;margin-right:6px">
-				<input type="hidden" name="token" value="<%= token %>" />
-				<input type="submit" class="cbi-button cbi-button-apply" value="<%:Start%>" />
-			</form>
-			<form method="post" action="<%= url(base .. '/service/stop') %>" style="display:inline-block;margin-right:6px">
-				<input type="hidden" name="token" value="<%= token %>" />
-				<input type="submit" class="cbi-button cbi-button-reset" value="<%:Stop%>" />
-			</form>
-			<form method="post" action="<%= url(base .. '/service/restart') %>" style="display:inline-block;margin-right:6px">
-				<input type="hidden" name="token" value="<%= token %>" />
-				<input type="submit" class="cbi-button cbi-button-reload" value="<%:Restart%>" />
-			</form>
-			<form method="post" action="<%= url(base .. '/service/autostart') %>" style="display:inline-block">
-				<input type="hidden" name="token" value="<%= token %>" />
-				<input type="hidden" name="enabled" value="<%= (autostart == '1') and '0' or '1' %>" />
-				<input type="submit" class="cbi-button cbi-button-action" value="<%= (autostart == '1') and 'Disable Auto-start' or 'Enable Auto-start' %>" />
-			</form>
-			<p class="cbi-value-description">
-				<%:Current auto-start state%>:
-				<% if autostart == '1' then %>
-					<span class="label success"><%:Enabled%></span>
+
+	<%# ---- 快捷访问 ---- %>
+	<div class="gx-card">
+		<div class="gx-sect">
+			<span>快捷访问</span>
+			<a class="gx-act" href="<%= url(base .. "/services") %>">管理服务 →</a>
+		</div>
+		<% if #services == 0 then %>
+			<div class="gx-empty">
+				<div class="ei"><svg><use href="#gx-i-grid"></use></svg></div>
+				<div class="et">常用服务会出现在这里</div>
+				<div class="ed">连接设备后，选择它发布的服务并映射到本机端口。</div>
+			</div>
+		<% else %>
+			<div class="gx-dgrid">
+				<% for i = 1, math.min(4, #services) do %>
+					<% local s = services[i] %>
+					<div class="gx-dcard">
+						<div class="top">
+							<div class="gx-sico <%= s.published and "pub" or "" %>"><svg><use href="#gx-i-grid"></use></svg></div>
+							<div style="flex:1"></div>
+							<span class="gx-pill <%= s.published and "ok" or "blue" %>"><i></i><%= s.dir %></span>
+						</div>
+						<div class="nm"><%= pcdata(s.label) %></div>
+						<div class="ad"><%= pcdata(s.local_addr ~= "" and s.local_addr or s.target) %></div>
+						<div class="ft">
+							<span><%= pcdata(s.proto) %></span>
+							<a href="<%= url(base .. "/services") %>" style="font-weight:600">打开 →</a>
+						</div>
+					</div>
+				<% end %>
+			</div>
+		<% end %>
+	</div>
+
+	<%# ---- 服务控制 + 防火墙 ---- %>
+	<div class="gx-cols">
+		<div class="gx-card">
+			<div class="gx-sect">服务控制</div>
+			<div class="gx-stat">
+				<svg><use href="#gx-i-power"></use></svg>
+				<div><span class="sl">核心进程</span> <span class="sv" id="gx-core-state"><%= core_running and "运行中" or "已停止" %></span></div>
+				<div style="flex:1"></div>
+				<span class="gx-pill <%= core_running and "ok" or "off" %>"><i></i><%= core_running and "正常" or "未运行" %></span>
+			</div>
+			<div class="gx-stat">
+				<svg><use href="#gx-i-link"></use></svg>
+				<div><span class="sl">本地桥进程</span> <span class="sv" id="gx-bridge-state"><%= bridge_running and "运行中" or "已停止" %></span></div>
+				<div style="flex:1"></div>
+				<span class="gx-pill <%= bridge_running and "ok" or "off" %>"><i></i><%= bridge_running and "正常" or "未运行" %></span>
+			</div>
+			<div class="gx-btnrow" style="margin-top:16px">
+				<% if core_running then %>
+					<form method="post" action="<%= url(base .. "/service/stop") %>" style="display:inline">
+						<input type="hidden" name="token" value="<%= token %>" />
+						<button class="gx-btn" type="submit"><svg><use href="#gx-i-stop"></use></svg>停止</button>
+					</form>
 				<% else %>
-					<span class="label"><%:Disabled%></span>
+					<form method="post" action="<%= url(base .. "/service/start") %>" style="display:inline">
+						<input type="hidden" name="token" value="<%= token %>" />
+						<button class="gx-btn primary" type="submit"><svg><use href="#gx-i-power"></use></svg>启动</button>
+					</form>
 				<% end %>
-			</p>
-		</div>
-	</div>
-	<div class="cbi-value">
-		<label class="cbi-value-title"><%:Firewall Rules%></label>
-		<div class="cbi-value-field">
-			<% if firewall then %>
-				<span class="label success"><%:Installed%></span>
-				<form method="post" action="<%= url(base .. '/firewall/remove') %>" style="display:inline-block;margin-left:8px">
+				<form method="post" action="<%= url(base .. "/service/restart") %>" style="display:inline">
 					<input type="hidden" name="token" value="<%= token %>" />
-					<input type="submit" class="cbi-button cbi-button-reset" value="<%:Remove Firewall Rules%>" />
+					<button class="gx-btn" type="submit"><svg><use href="#gx-i-refresh"></use></svg>重启</button>
 				</form>
-			<% else %>
-				<span class="label"><%:Not installed%></span>
-				<form method="post" action="<%= url(base .. '/firewall/add') %>" style="display:inline-block;margin-left:8px">
+				<form method="post" action="<%= url(base .. "/service/autostart") %>" style="display:inline">
 					<input type="hidden" name="token" value="<%= token %>" />
-					<input type="submit" class="cbi-button cbi-button-apply" value="<%:Add Firewall Rules%>" />
+					<input type="hidden" name="enabled" value="<%= (autostart == "1") and "0" or "1" %>" />
+					<button class="gx-btn <%= (autostart == "1") and "soft" or "" %>" type="submit">
+						<svg><use href="#gx-i-power"></use></svg>开机自启：<%= (autostart == "1") and "已开启" or "已关闭" %>
+					</button>
 				</form>
-			<% end %>
+			</div>
 		</div>
-	</div>
-</div>
 
-<div class="cbi-section">
-	<div class="cbi-map-descr">
-		<h3><%:Trusted Devices%> (<%= #dev_list %>)</h3>
-	</div>
-	<div class="cbi-value">
-		<label class="cbi-value-title"><%:Peers%></label>
-		<div class="cbi-value-field">
-			<% if #dev_list == 0 then %>
-				<em><%:No peer connected%></em>
-			<% else %>
-				<ul>
-				<% for _, d in ipairs(dev_list) do %>
-					<li>
-						<%= pcdata(d.name or d.remote or "-") %>
-						<code><%= pcdata(d.remote or "") %></code>
-						<% if d.trust == 'trusted' then %>
-							<span class="label success"><%:trusted%></span>
-						<% elseif d.trust == 'pending' then %>
-							<span class="label warning"><%:pending%></span>
-						<% else %>
-							<span class="label"><%:none%></span>
-						<% end %>
-						<% if d.online then %>
-							<span class="label success"><%:online%></span>
-						<% end %>
-					</li>
+		<div class="gx-card">
+			<div class="gx-sect">防火墙与安全</div>
+			<div class="gx-stat">
+				<svg><use href="#gx-i-shield"></use></svg>
+				<div><span class="sl">防火墙规则</span> <span class="sv"><%= firewall and "已安装" or "未安装" %></span></div>
+				<div style="flex:1"></div>
+				<span class="gx-pill <%= firewall and "ok" or "warn" %>"><i></i><%= firewall and "正常" or "待添加" %></span>
+			</div>
+			<div class="gx-info" style="margin:14px 0 0">
+				<svg><use href="#gx-i-info"></use></svg>
+				<div>安装后开放本地桥（8787/TCP）与 P2P 转发端口（5502/TCP+UDP），并拦截核心控制端口（9000）的外网访问。</div>
+			</div>
+			<div class="gx-btnrow" style="margin-top:16px">
+				<% if firewall then %>
+					<form method="post" action="<%= url(base .. "/firewall/remove") %>" style="display:inline">
+						<input type="hidden" name="token" value="<%= token %>" />
+						<button class="gx-btn danger" type="submit">移除防火墙规则</button>
+					</form>
+				<% else %>
+					<form method="post" action="<%= url(base .. "/firewall/add") %>" style="display:inline">
+						<input type="hidden" name="token" value="<%= token %>" />
+						<button class="gx-btn primary" type="submit">安装防火墙规则</button>
+					</form>
 				<% end %>
-				</ul>
-			<% end %>
+			</div>
 		</div>
+	</div>
+
+	<div class="gx-info" style="margin-top:18px">
+		<svg><use href="#gx-i-info"></use></svg>
+		<div>设备身份通过公钥校验。未知设备接入时，由接收方选择接受、拒绝或屏蔽。</div>
 	</div>
 </div>
 
-<div class="cbi-section">
-	<div class="cbi-map-descr">
-		<h3><%:Published Services%> (<%= #svc_list %>)</h3>
-	</div>
-	<div class="cbi-value">
-		<label class="cbi-value-title"><%:Forwards%></label>
-		<div class="cbi-value-field">
-			<% if #svc_list == 0 then %>
-				<em><%:No service published%></em>
-			<% else %>
-				<ul>
-				<% for _, s in ipairs(svc_list) do %>
-					<li>
-						<%= pcdata(s.proto or "") %> <%= pcdata(s.local_addr or "") %>
-						&rarr; <code><%= pcdata(s.remote or s.target or "") %></code>
-					</li>
-				<% end %>
-				</ul>
-			<% end %>
-		</div>
-	</div>
-</div>
-
-<div class="cbi-section">
-	<div class="cbi-map-descr">
-		<h3><%:Quick Links%></h3>
-	</div>
-	<div class="cbi-value">
-		<label class="cbi-value-title"><%:Pages%></label>
-		<div class="cbi-value-field">
-			<a class="cbi-button cbi-button-action" href="<%= url(base .. '/devices') %>"><%:Devices%></a>
-			<a class="cbi-button cbi-button-action" href="<%= url(base .. '/services') %>"><%:Services%></a>
-			<a class="cbi-button cbi-button-action" href="<%= url(base .. '/settings') %>"><%:Settings%></a>
-		</div>
-	</div>
-</div>
-
-<script type="text/javascript">
-	// 每 5 秒刷新一次核心状态（走 LuCI 自身的 JSON 接口，避免直连本机端口）
-	function gullixRefresh() {
+<script>
+(function () {
+	var url = "<%= url(base .. "/api/status") %>";
+	function txt(id, v) {
+		var el = document.getElementById(id);
+		if (el && v !== undefined && v !== null) el.textContent = v;
+	}
+	function tick() {
 		var xhr = new XMLHttpRequest();
-		xhr.open('GET', '<%= url(base .. '/api/status') %>', true);
-		xhr.setRequestHeader('Accept', 'application/json');
+		xhr.open("GET", url, true);
 		xhr.onload = function () {
 			if (xhr.status !== 200) return;
 			var d;
 			try { d = JSON.parse(xhr.responseText); } catch (e) { return; }
-			if (!d || !d.ok || !d.status) return;
-			var s = d.status;
-			var node = document.getElementById('gullix-node');
-			if (node && s.node) node.textContent = s.node;
-			var links = document.getElementById('gullix-links');
-			if (links && s.links !== undefined) links.textContent = s.links;
-			var fwd = document.getElementById('gullix-forwards');
-			if (fwd && s.forwards !== undefined) fwd.textContent = s.forwards;
-			var core = document.getElementById('gullix-core-state');
-			if (core) {
-				core.textContent = d.core_running ? 'Core Running' : 'Core Stopped';
-				core.className = 'label ' + (d.core_running ? 'success' : 'important');
-			}
+			if (!d || !d.ok) return;
+			txt("gx-online", d.online_count);
+			txt("gx-svc", d.accessing_count);
+			txt("gx-links", d.status && d.status.links);
+			txt("gx-fwd", d.status && d.status.forwards);
+			txt("gx-core-state", d.core_running ? "运行中" : "已停止");
+			txt("gx-bridge-state", d.bridge_running ? "运行中" : "已停止");
+			if (d.status && d.status.node) txt("gx-node", d.status.node);
 		};
 		xhr.send();
 	}
-	if (window.setInterval) window.setInterval(gullixRefresh, 5000);
+	setTimeout(function () { tick(); setInterval(tick, 5000); }, 1500);
+})();
 </script>
+
 <%include "footer"%>

@@ -1,0 +1,15 @@
+<%# 顶部子导航：对应官方客户端左侧栏（总览 / 设备 / 服务 / 设置） -%>
+<nav class="gx-nav">
+	<a class="<%= nav_current == "status" and "on" or "" %>" href="<%= url(base .. "/status") %>">
+		<svg><use href="#gx-i-dash"></use></svg>总览
+	</a>
+	<a class="<%= nav_current == "devices" and "on" or "" %>" href="<%= url(base .. "/devices") %>">
+		<svg><use href="#gx-i-dev"></use></svg>设备<% if (dev_count or 0) > 0 then %><span class="badge"><%= dev_count %></span><% end %>
+	</a>
+	<a class="<%= nav_current == "services" and "on" or "" %>" href="<%= url(base .. "/services") %>">
+		<svg><use href="#gx-i-grid"></use></svg>服务<% if (svc_count or 0) > 0 then %><span class="badge"><%= svc_count %></span><% end %>
+	</a>
+	<a class="<%= nav_current == "settings" and "on" or "" %>" href="<%= url(base .. "/settings") %>">
+		<svg><use href="#gx-i-tune"></use></svg>设置
+	</a>
+</nav>

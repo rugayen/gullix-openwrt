@@ -1,0 +1,436 @@
+<%# Gullix 界面样式：仿照官方 Linux/Windows 客户端（Flutter）视觉语言 -%>
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+	<symbol id="gx-i-dash" viewBox="0 0 24 24"><path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></symbol>
+	<symbol id="gx-i-dev" viewBox="0 0 24 24"><path d="M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zm0 2v8h16V8H4zm8 12h-4v2h8v-2h-4z"/></symbol>
+	<symbol id="gx-i-grid" viewBox="0 0 24 24"><path d="M3 3h8v8H3V3zm10 0h8v8h-8V3zM3 13h8v8H3v-8zm10 0h8v8h-8v-8z"/></symbol>
+	<symbol id="gx-i-tune" viewBox="0 0 24 24"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></symbol>
+	<symbol id="gx-i-shield" viewBox="0 0 24 24"><path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></symbol>
+	<symbol id="gx-i-chev" viewBox="0 0 24 24"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></symbol>
+	<symbol id="gx-i-link" viewBox="0 0 24 24"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></symbol>
+	<symbol id="gx-i-copy" viewBox="0 0 24 24"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11v14z"/></symbol>
+	<symbol id="gx-i-info" viewBox="0 0 24 24"><path d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></symbol>
+	<symbol id="gx-i-router" viewBox="0 0 24 24"><path d="M20.2 5.9l-.8-.8C15.6 1.3 12.7 0 9.7 0h-.3c-2.4 0-4.6.9-6.1 2.4L2 3.7c-.4.4-.4 1 0 1.4.4.4 1 .4 1.4 0l1.6-1.5c1.2-1.1 2.7-1.7 4.3-1.7h.3c1.3 0 2.6.5 3.5 1.3l1.6 1.6c.4.4 1 .4 1.4 0 .4-.4.4-1 0-1.4zM4 11h16c1.1 0 2 .9 2 2v4c0 1.1-.9 2-2 2h-5v-2h5v-2H4v2h5v2H4a2 2 0 0 1-2-2v-4c0-1.1.9-2 2-2z"/></symbol>
+	<symbol id="gx-i-folder" viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></symbol>
+	<symbol id="gx-i-key" viewBox="0 0 24 24"><path d="M12.65 10C11.83 7.67 9.61 6 7 6a6 6 0 0 0 0 12c2.61 0 4.83-1.67 5.65-4H17v4h4v-4h2v-4H12.65zM7 14a2 2 0 0 1 0-4 2 2 0 0 1 0 4z"/></symbol>
+	<symbol id="gx-i-power" viewBox="0 0 24 24"><path d="M13 3h-2v10h2V3zm4.83 4.17-1.42 1.42A6.92 6.92 0 0 1 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.38 1.19-4.47 3-5.74L6.58 4.83A9 9 0 0 0 3 12a9 9 0 0 0 18 0c0-2.38-1.19-4.47-3-5.74z"/></symbol>
+	<symbol id="gx-i-plus" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></symbol>
+	<symbol id="gx-i-pc" viewBox="0 0 24 24"><path d="M20 18a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2H0v2h24v-2h-4zm-16-6V6h16v6H4z"/></symbol>
+	<symbol id="gx-i-nas" viewBox="0 0 24 24"><path d="M20 13H4a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1zm0 4H4v-2h16v2zm-2-8H6a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V10a1 1 0 0 0-1-1zM6 11V9h12v2H6zm10 8H8v-2h8v2z"/></symbol>
+	<symbol id="gx-i-swap" viewBox="0 0 24 24"><path d="M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z"/></symbol>
+	<symbol id="gx-i-speed" viewBox="0 0 24 24"><path d="M20.38 8.57l-1.23 1.85a8 8 0 0 1-.22 7.58H5.07A8 8 0 0 1 15.58 6.85l1.85-1.23A10 10 0 0 0 3.35 19a2 2 0 0 0 1.72 1h13.85a2 2 0 0 0 1.74-1 10 10 0 0 0-.27-10.43zm-9.79 6.84a2 2 0 0 0 2.83 0l5.66-8.49-8.49 5.66a2 2 0 0 0 0 2.83z"/></symbol>
+	<symbol id="gx-i-hub" viewBox="0 0 24 24"><path d="M17 7h-4v2h4a3 3 0 0 1 0 6h-4v2h4a5 5 0 0 0 0-10zm-6 8H7a3 3 0 0 1 0-6h4V7H7a5 5 0 0 0 0 10h4v-2zM8 11h8v2H8v-2z"/></symbol>
+	<symbol id="gx-i-stop" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></symbol>
+	<symbol id="gx-i-refresh" viewBox="0 0 24 24"><path d="M17.65 6.35A8 8 0 1 0 19.73 14h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></symbol>
+</svg>
+
+<style>
+/* =======================================================================
+   Gullix · 视觉规范（对齐官方 Flutter 客户端）
+   主色 #3778EE · 强调 #23A77C · 正文 #202B42 · 次要 #8995AA
+   ======================================================================= */
+.gx-wrap {
+	max-width: 1400px;
+	margin: 0 auto;
+	padding: 6px 0 34px;
+	color: #202B42;
+	font-size: 13px;
+	line-height: 1.55;
+}
+.gx-wrap * { box-sizing: border-box; }
+.gx-wrap h1, .gx-wrap h2, .gx-wrap h3 { margin: 0; font-weight: 700; }
+.gx-wrap p { margin: 0; }
+.gx-wrap a { color: #3778EE; text-decoration: none; }
+.gx-wrap svg { fill: currentColor; flex: none; width: 18px; height: 18px; }
+
+/* LuCI 主题自带的子菜单 tab 与页面内的 gx-nav 重复，这里隐藏 */
+#tabmenu { display: none !important; }
+
+/* --- 页头 ------------------------------------------------------------- */
+.gx-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 20px;
+	margin: 4px 0 22px;
+}
+.gx-title {
+	font-size: 25px;
+	font-weight: 700;
+	letter-spacing: -.5px;
+	color: #202B42;
+}
+.gx-sub {
+	margin-top: 8px;
+	font-size: 12px;
+	color: #8995AA;
+}
+.gx-head-actions { display: flex; gap: 9px; align-items: center; flex-wrap: wrap; }
+
+/* --- 顶部子导航（对应客户端左侧栏） ---------------------------------- */
+.gx-nav {
+	display: flex;
+	gap: 4px;
+	flex-wrap: wrap;
+	background: #F6F8FC;
+	border: 1px solid #E8EDF5;
+	border-radius: 14px;
+	padding: 6px;
+	margin-bottom: 22px;
+}
+.gx-nav a {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	height: 34px;
+	padding: 0 14px;
+	border-radius: 10px;
+	font-size: 12.5px;
+	font-weight: 600;
+	color: #5A6A85;
+	transition: background .15s, color .15s;
+}
+.gx-nav a:hover { background: #fff; color: #3778EE; }
+.gx-nav a.on { background: #EDF3FF; color: #3778EE; }
+.gx-nav a svg { width: 17px; height: 17px; opacity: .9; }
+.gx-nav .badge {
+	min-width: 19px;
+	height: 19px;
+	padding: 0 6px;
+	border-radius: 6px;
+	background: #E9EDF4;
+	color: #5A6A85;
+	font-size: 11px;
+	font-weight: 700;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+.gx-nav a.on .badge { background: #3778EE; color: #fff; }
+
+/* --- 卡片 ------------------------------------------------------------- */
+.gx-card {
+	background: #fff;
+	border: 1px solid #E8EDF5;
+	border-radius: 18px;
+	padding: 23px;
+	box-shadow: 0 1px 2px rgba(32, 43, 66, .04), 0 10px 26px rgba(32, 43, 66, .045);
+	margin-bottom: 18px;
+}
+.gx-card:last-child { margin-bottom: 0; }
+.gx-card > .gx-sect {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	font-size: 14px;
+	font-weight: 700;
+	color: #202B42;
+	margin-bottom: 18px;
+}
+.gx-sect .gx-act { font-size: 12px; font-weight: 600; color: #3778EE; }
+
+/* --- 核心卡片（渐变） -------------------------------------------------- */
+.gx-core {
+	background: linear-gradient(135deg, #EAF2FF 0%, #F2F7FF 100%);
+	border: 1px solid #DFEAFD;
+	border-radius: 18px;
+	padding: 25px;
+	margin-bottom: 18px;
+}
+.gx-core-top { display: flex; align-items: center; gap: 14px; }
+.gx-core-ico {
+	width: 45px; height: 45px;
+	border-radius: 13px;
+	background: rgba(55, 120, 238, .1);
+	color: #3778EE;
+	display: flex; align-items: center; justify-content: center;
+}
+.gx-core-ico svg { width: 25px; height: 25px; }
+.gx-core-h1 { font-size: 19px; font-weight: 700; color: #202B42; }
+.gx-core-h2 { font-size: 11.5px; color: #7A89A3; margin-top: 6px; }
+.gx-core-bot {
+	display: flex; align-items: center; gap: 10px;
+	margin-top: 24px; padding-top: 18px;
+	border-top: 1px solid #DEE9FC;
+	flex-wrap: wrap;
+}
+.gx-core-node { font-size: 12px; font-weight: 600; color: #202B42; }
+.gx-core-node svg { width: 17px; height: 17px; color: #3778EE; vertical-align: -3px; }
+.gx-core-bot > svg { width: 17px; height: 17px; color: #3778EE; }
+
+/* --- 指标 ------------------------------------------------------------- */
+.gx-metrics { display: flex; align-items: stretch; gap: 22px; }
+.gx-metric { flex: 1; min-width: 0; }
+.gx-metric-v {
+	font-size: 30px; font-weight: 700; color: #202B42; line-height: 1.1;
+	font-variant-numeric: tabular-nums;
+}
+.gx-metric-l { font-size: 11px; color: #8995AA; margin-top: 5px; }
+.gx-metric-ico { color: #3778EE; width: 20px; height: 20px; }
+.gx-metric-ico.g { color: #23A77C; }
+.gx-divider { width: 1px; background: #E8EDF5; align-self: stretch; margin: 0 2px; }
+.gx-foot { font-size: 11px; color: #96A0B2; margin-top: 14px; }
+
+/* --- 状态胶囊 ---------------------------------------------------------- */
+.gx-pill {
+	display: inline-flex; align-items: center; gap: 6px;
+	padding: 5px 9px; border-radius: 7px;
+	font-size: 11px; font-weight: 600; white-space: nowrap;
+}
+.gx-pill i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; display: inline-block; }
+.gx-pill.ok { background: rgba(35, 167, 124, .1); color: #1E9169; }
+.gx-pill.off { background: rgba(154, 165, 181, .13); color: #7C8899; }
+.gx-pill.blue { background: rgba(55, 120, 238, .09); color: #3778EE; }
+.gx-pill.warn { background: rgba(215, 160, 59, .13); color: #B0821E; }
+.gx-pill.red { background: rgba(197, 87, 87, .1); color: #C05252; }
+
+/* --- 按钮 ------------------------------------------------------------- */
+.gx-btn {
+	display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+	height: 34px; padding: 0 15px;
+	border: 1px solid #DDE3EC; border-radius: 9px;
+	background: #fff; color: #3B4A63;
+	font-size: 12px; font-weight: 600;
+	cursor: pointer; transition: .15s;
+	white-space: nowrap;
+}
+.gx-btn svg { width: 15px; height: 15px; }
+.gx-btn:hover { border-color: #3778EE; color: #3778EE; }
+.gx-btn.primary { background: #3778EE; border-color: #3778EE; color: #fff; }
+.gx-btn.primary:hover { background: #2E66CE; border-color: #2E66CE; color: #fff; }
+.gx-btn.soft { background: #EDF3FF; border-color: #CFE0FC; color: #3778EE; }
+.gx-btn.soft:hover { background: #E1EBFD; }
+.gx-btn.danger { color: #C05252; border-color: #F0D9D9; }
+.gx-btn.danger:hover { border-color: #C05252; background: #FDF5F5; color: #C05252; }
+.gx-btn.wide { width: 100%; }
+.gx-btn.sm { height: 29px; padding: 0 11px; font-size: 11.5px; }
+.gx-btn[disabled] { opacity: .5; pointer-events: none; }
+.gx-btnrow { display: flex; gap: 9px; flex-wrap: wrap; }
+
+/* --- 提示条 ----------------------------------------------------------- */
+.gx-info {
+	display: flex; align-items: flex-start; gap: 11px;
+	background: rgba(55, 120, 238, .055);
+	border-radius: 12px;
+	padding: 15px;
+	font-size: 11.5px; line-height: 1.7;
+	color: #647FA8;
+	margin-bottom: 18px;
+}
+.gx-info svg { width: 19px; height: 19px; color: #3778EE; margin-top: 1px; }
+.gx-info.warn { background: rgba(215, 160, 59, .1); color: #96681A; }
+.gx-info.warn svg { color: #B0821E; }
+.gx-info.bad { background: rgba(197, 87, 87, .08); color: #A44B4B; }
+.gx-info.bad svg { color: #C05252; }
+
+/* --- 空状态 ----------------------------------------------------------- */
+.gx-empty {
+	padding: 34px 12px;
+	text-align: center;
+	display: flex; flex-direction: column; align-items: center;
+}
+.gx-empty .ei {
+	width: 62px; height: 62px; border-radius: 18px;
+	background: #F4F7FC; color: #A9B9D2;
+	display: flex; align-items: center; justify-content: center;
+	margin-bottom: 14px;
+}
+.gx-empty .ei svg { width: 32px; height: 32px; }
+.gx-empty .et { font-size: 14px; font-weight: 600; color: #202B42; }
+.gx-empty .ed { font-size: 11.5px; color: #8995AA; margin-top: 7px; max-width: 420px; line-height: 1.7; }
+.gx-empty .gx-btn { margin-top: 16px; }
+
+/* --- 设备列表行 ------------------------------------------------------- */
+.gx-drow {
+	display: flex; align-items: center; gap: 13px;
+	padding: 13px 0;
+	border-bottom: 1px solid #F0F3F8;
+}
+.gx-drow:last-child { border-bottom: 0; padding-bottom: 0; }
+.gx-dico {
+	width: 43px; height: 43px; border-radius: 12px;
+	background: #F2F5FA; color: #7D91B5;
+	display: flex; align-items: center; justify-content: center;
+	flex: none;
+}
+.gx-dico svg { width: 22px; height: 22px; }
+.gx-dico.on { background: rgba(35, 167, 124, .1); color: #23A77C; }
+.gx-dmain { flex: 1; min-width: 0; }
+.gx-dname { font-size: 12.5px; font-weight: 600; color: #202B42; }
+.gx-dmeta { font-size: 10.5px; color: #94A0B3; margin-top: 5px; }
+.gx-dmeta code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 10.5px; }
+
+/* --- 设备卡片网格 ----------------------------------------------------- */
+.gx-dgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(272px, 1fr)); gap: 18px; }
+.gx-dcard {
+	background: #fff;
+	border: 1px solid #E8EDF5;
+	border-radius: 16px;
+	padding: 20px;
+	display: flex; flex-direction: column;
+	box-shadow: 0 1px 2px rgba(32, 43, 66, .04);
+}
+.gx-dcard:hover { border-color: #CFE0FC; box-shadow: 0 8px 22px rgba(32, 43, 66, .07); }
+.gx-dcard .top { display: flex; align-items: center; gap: 12px; }
+.gx-dcard .nm { font-size: 15px; font-weight: 700; color: #202B42; margin-top: 15px; }
+.gx-dcard .ad {
+	font-family: ui-monospace, Menlo, Consolas, monospace;
+	font-size: 11px; color: #7A89A3; margin-top: 8px;
+	word-break: break-all;
+}
+.gx-dcard .st { display: flex; align-items: center; justify-content: space-between; margin-top: 18px; }
+.gx-dcard .ft {
+	display: flex; align-items: center; justify-content: space-between;
+	margin-top: 16px; padding-top: 10px;
+	border-top: 1px solid #F0F3F8;
+	font-size: 11px; color: #8995AA;
+}
+
+/* --- 服务行 ----------------------------------------------------------- */
+.gx-srow {
+	display: flex; align-items: center; gap: 13px;
+	padding: 14px 0;
+	border-bottom: 1px solid #F0F3F8;
+}
+.gx-srow:last-child { border-bottom: 0; }
+.gx-sico {
+	width: 37px; height: 37px; border-radius: 10px;
+	background: rgba(55, 120, 238, .08); color: #3778EE;
+	display: flex; align-items: center; justify-content: center; flex: none;
+}
+.gx-sico svg { width: 20px; height: 20px; }
+.gx-sico.pub { background: rgba(35, 167, 124, .1); color: #23A77C; }
+.gx-sname { font-size: 13px; font-weight: 600; color: #202B42; }
+.gx-smeta { font-size: 11px; color: #8995AA; margin-top: 5px; word-break: break-all; }
+.gx-srow .act { margin-left: auto; display: flex; gap: 8px; align-items: center; flex: none; }
+
+/* --- 筛选条 ----------------------------------------------------------- */
+.gx-filter { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 18px; }
+.gx-chip {
+	display: inline-flex; align-items: center; gap: 6px;
+	height: 30px; padding: 0 13px;
+	border: 1px solid #E1E7F0; border-radius: 15px;
+	background: #fff; color: #5A6A85;
+	font-size: 12px; font-weight: 600;
+	cursor: pointer; transition: .15s;
+}
+.gx-chip:hover { border-color: #3778EE; color: #3778EE; }
+.gx-chip.on { background: #EDF3FF; border-color: #CFE0FC; color: #3778EE; }
+.gx-search {
+	display: flex; align-items: center; gap: 8px;
+	height: 30px; padding: 0 12px;
+	border: 1px solid #E1E7F0; border-radius: 15px;
+	background: #fff; min-width: 250px; flex: 1; max-width: 340px;
+}
+.gx-search svg { width: 15px; height: 15px; color: #96A0B2; }
+.gx-search input {
+	flex: 1; border: 0; outline: 0; background: transparent;
+	font-size: 12px; color: #202B42; font-family: inherit;
+}
+.gx-search input::placeholder { color: #A6B0C0; }
+
+/* --- 设置行 ----------------------------------------------------------- */
+.gx-srow2 {
+	display: flex; align-items: center; gap: 14px;
+	padding: 15px 0;
+	border-bottom: 1px solid #F0F3F8;
+}
+.gx-srow2:last-child { border-bottom: 0; padding-bottom: 0; }
+.gx-sico2 {
+	width: 38px; height: 38px; border-radius: 11px;
+	background: #F2F5FA; color: #7D91B5;
+	display: flex; align-items: center; justify-content: center; flex: none;
+}
+.gx-sico2 svg { width: 19px; height: 19px; }
+.gx-stitle { font-size: 12.5px; font-weight: 600; color: #202B42; }
+.gx-sdesc { font-size: 11px; color: #8995AA; margin-top: 4px; line-height: 1.6; }
+.gx-srow2 .ctl { margin-left: auto; display: flex; gap: 8px; align-items: center; flex: none; }
+
+/* --- 开关（纯 CSS） ---------------------------------------------------- */
+.gx-sw {
+	position: relative; display: inline-block;
+	width: 42px; height: 24px; border-radius: 12px;
+	background: #D8DFE9; cursor: pointer; transition: .18s;
+	border: 0; padding: 0;
+}
+.gx-sw.on { background: #3778EE; }
+.gx-sw::after {
+	content: ""; position: absolute; top: 3px; left: 3px;
+	width: 18px; height: 18px; border-radius: 50%;
+	background: #fff; transition: .18s;
+	box-shadow: 0 1px 3px rgba(0, 0, 0, .2);
+}
+.gx-sw.on::after { left: 21px; }
+
+/* --- 表单 ------------------------------------------------------------- */
+.gx-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; }
+.gx-field label {
+	display: block; font-size: 11.5px; font-weight: 600;
+	color: #5A6A85; margin-bottom: 7px;
+}
+.gx-field input[type=text], .gx-field input[type=number], .gx-field select {
+	width: 100%; height: 36px; padding: 0 11px;
+	border: 1px solid #E1E7F0; border-radius: 9px;
+	background: #fff; color: #202B42;
+	font-size: 12.5px; font-family: inherit; outline: none;
+	transition: .15s;
+}
+.gx-field input:focus, .gx-field select:focus {
+	border-color: #3778EE;
+	box-shadow: 0 0 0 3px rgba(55, 120, 238, .12);
+}
+.gx-field .hint { font-size: 10.5px; color: #96A0B2; margin-top: 6px; }
+
+/* --- 两栏 ------------------------------------------------------------- */
+.gx-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; align-items: start; }
+.gx-cols > .gx-card { margin-bottom: 0; }
+
+/* --- 统计条 ----------------------------------------------------------- */
+.gx-stat {
+	display: flex; align-items: center; gap: 11px;
+	padding: 13px 15px; border-radius: 12px;
+	background: #F6F8FC; margin-bottom: 10px;
+}
+.gx-stat svg { width: 19px; height: 19px; color: #3778EE; }
+.gx-stat .sv { font-size: 17px; font-weight: 700; color: #202B42; font-variant-numeric: tabular-nums; }
+.gx-stat .sl { font-size: 11px; color: #8995AA; }
+
+/* --- 响应式 ----------------------------------------------------------- */
+@media screen and (max-width: 900px) {
+	.gx-wrap { padding: 4px 0 24px; }
+	.gx-title { font-size: 21px; }
+	.gx-head { flex-direction: column; align-items: stretch; }
+	.gx-metrics { flex-direction: column; gap: 14px; }
+	.gx-divider { display: none; }
+	.gx-core { padding: 19px; }
+	.gx-card { padding: 17px; border-radius: 15px; }
+	.gx-srow, .gx-drow { flex-wrap: wrap; }
+	.gx-srow .act, .gx-srow2 .ctl { margin-left: 0; width: 100%; }
+	.gx-search { max-width: none; }
+}
+
+/* --- 深色模式（跟随系统） --------------------------------------------- */
+@media (prefers-color-scheme: dark) {
+	.gx-wrap { color: #E7EDF8; }
+	.gx-title, .gx-card > .gx-sect, .gx-core-h1, .gx-core-node,
+	.gx-metric-v, .gx-dname, .gx-sname, .gx-stitle,
+	.gx-dcard .nm, .gx-stat .sv, .gx-empty .et { color: #E7EDF8; }
+	.gx-card, .gx-dcard { background: #20262F; border-color: #2C3542; box-shadow: none; }
+	.gx-core { background: linear-gradient(135deg, #202F4A 0%, #1E2635 100%); border-color: #2D405E; }
+	.gx-core-bot { border-top-color: #2D405E; }
+	.gx-sub, .gx-foot, .gx-sdesc, .gx-empty .ed, .gx-dmeta, .gx-smeta { color: #94A0B3; }
+	.gx-nav { background: #20262F; border-color: #2C3542; }
+	.gx-nav a { color: #A9B9D2; }
+	.gx-nav a.on { background: rgba(55, 120, 238, .18); color: #7FA8F5; }
+	.gx-nav .badge { background: #30394A; color: #A9B9D2; }
+	.gx-btn { background: #262E39; border-color: #333D4C; color: #C7D2E2; }
+	.gx-dico, .gx-sico2 { background: #293342; }
+	.gx-chip { background: #262E39; border-color: #333D4C; color: #A9B9D2; }
+	.gx-search { background: #262E39; border-color: #333D4C; }
+	.gx-search input { color: #E7EDF8; }
+	.gx-field input, .gx-field select { background: #262E39; border-color: #333D4C; color: #E7EDF8; }
+	.gx-stat { background: #20262F; }
+	.gx-drow, .gx-srow, .gx-srow2 { border-bottom-color: #2C3542; }
+	.gx-dcard .ft { border-top-color: #2C3542; }
+}
+</style>

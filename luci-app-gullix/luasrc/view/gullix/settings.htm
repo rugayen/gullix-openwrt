@@ -1,103 +1,253 @@
-<%# Gullix settings form -%>
+<%# 设置页 —— 仿照官方客户端「设置」页布局 -%>
 <%include "header"%>
-<%
-local levels = { "debug", "info", "warn", "error" }
-local cur_level = log_level or "info"
-%>
+<%include "gullix/style.inc"%>
 
-<h2 name="content"><%:Gullix Settings%></h2>
+<h2 name="content" style="display:none">设置</h2>
 
-<form method="post" action="<%= url(base .. '/settings/save') %>">
-	<input type="hidden" name="token" value="<%= token %>" />
+<div class="gx-wrap">
+	<%include "gullix/nav.inc"%>
 
-	<div class="cbi-section">
-		<div class="cbi-map-descr">
-			<h3><%:Core%></h3>
+	<div class="gx-head">
+		<div>
+			<h1 class="gx-title">让 Gullix 更合你意</h1>
+			<div class="gx-sub">管理这台路由器的身份、运行方式与核心参数。</div>
 		</div>
-		<div class="cbi-value">
-			<label class="cbi-value-title"><%:Node Name%></label>
-			<div class="cbi-value-field">
-				<input type="text" name="node_name" value="<%= pcdata(node_name) %>" class="cbi-input-text" />
-				<div class="cbi-value-description"><%:Name of this node on the Gullix network.%></div>
+	</div>
+
+	<% if cfg_err then %>
+		<div class="gx-info warn">
+			<svg><use href="#gx-i-info"></use></svg>
+			<div>读取核心配置失败：<%= pcdata(cfg_err) %>。以下展示的是本地保存的配置。</div>
+		</div>
+	<% end %>
+
+	<%# ---- 这台设备 ---- %>
+	<div class="gx-card">
+		<div class="gx-sect">这台设备</div>
+
+		<div class="gx-srow2">
+			<div class="gx-sico2"><svg><use href="#gx-i-key"></use></svg></div>
+			<div style="flex:1;min-width:0">
+				<div class="gx-stitle">设备公钥</div>
+				<div class="gx-sdesc" id="gx-pubkey" style="font-family:ui-monospace,Menlo,Consolas,monospace;word-break:break-all">
+					<%= pcdata(cfg.public_key or "初始化身份后生成") %>
+				</div>
+			</div>
+			<div class="ctl">
+				<button class="gx-btn sm" type="button" onclick="gxCopy('gx-pubkey')"><svg><use href="#gx-i-copy"></use></svg>复制</button>
 			</div>
 		</div>
-		<div class="cbi-value">
-			<label class="cbi-value-title"><%:Core gRPC Port%></label>
-			<div class="cbi-value-field">
-				<input type="text" name="core_port" value="<%= pcdata(core_port) %>" class="cbi-input-text" />
-				<div class="cbi-value-description"><%:Control port of the core (loopback only, default 9000).%></div>
+
+		<div class="gx-srow2">
+			<div class="gx-sico2"><svg><use href="#gx-i-pc"></use></svg></div>
+			<div style="flex:1;min-width:0">
+				<div class="gx-stitle">节点名称</div>
+				<div class="gx-sdesc">在 Gullix 网络中标识这台路由器</div>
+			</div>
+			<div class="ctl">
+				<span class="gx-pill blue"><i></i><%= pcdata(status.node ~= "" and status.node or node_name) %></span>
 			</div>
 		</div>
-		<div class="cbi-value">
-			<label class="cbi-value-title"><%:Bridge HTTP Port%></label>
-			<div class="cbi-value-field">
-				<input type="text" name="bridge_port" value="<%= pcdata(bridge_port) %>" class="cbi-input-text" />
-				<div class="cbi-value-description"><%:Port used by this LuCI interface to query the core (default 8787).%></div>
+
+		<div class="gx-srow2">
+			<div class="gx-sico2"><svg><use href="#gx-i-folder"></use></svg></div>
+			<div style="flex:1;min-width:0">
+				<div class="gx-stitle">数据目录</div>
+				<div class="gx-sdesc" style="font-family:ui-monospace,Menlo,Consolas,monospace"><%= pcdata(data_dir) %></div>
+			</div>
+			<div class="ctl">
+				<span class="gx-pill off"><i></i>存放 core.ini、控制证书与日志</span>
 			</div>
 		</div>
-		<div class="cbi-value">
-			<label class="cbi-value-title"><%:Data Directory%></label>
-			<div class="cbi-value-field">
-				<input type="text" name="data_dir" value="<%= pcdata(data_dir) %>" class="cbi-input-text" />
-				<div class="cbi-value-description"><%:Directory holding core.ini, control certificate and logs.%></div>
+
+		<div class="gx-srow2">
+			<div class="gx-sico2"><svg><use href="#gx-i-link"></use></svg></div>
+			<div style="flex:1;min-width:0">
+				<div class="gx-stitle">官网账号与激活</div>
+				<div class="gx-sdesc">在 2t2t.top 控制台获取 Key，用于绑定账号与自动寻址</div>
+			</div>
+			<div class="ctl">
+				<a class="gx-btn sm" href="<%= pcdata(portal_url) %>" target="_blank" rel="noopener">打开官网 ↗</a>
 			</div>
 		</div>
-		<div class="cbi-value">
-			<label class="cbi-value-title"><%:Log Level%></label>
-			<div class="cbi-value-field">
-				<select name="log_level" class="cbi-input-select">
-					<% for _, lv in ipairs(levels) do %>
-					<option value="<%= lv %>"<%= (lv == cur_level) and ' selected="selected"' or '' %>><%= pcdata(lv) %></option>
+	</div>
+
+	<%# ---- 核心与信任 ---- %>
+	<div class="gx-card">
+		<div class="gx-sect">核心与信任</div>
+
+		<div class="gx-srow2">
+			<div class="gx-sico2"><svg><use href="#gx-i-power"></use></svg></div>
+			<div style="flex:1;min-width:0">
+				<div class="gx-stitle">本地核心</div>
+				<div class="gx-sdesc">
+					<% if core_running then %>
+						已连接 · 由本机服务启动（控制端口 <%= pcdata(core_port) %>）
+					<% else %>
+						未连接 · 启动后即可连接设备与转发服务
 					<% end %>
-				</select>
+				</div>
+			</div>
+			<div class="ctl">
+				<span class="gx-pill <%= core_running and "ok" or "off" %>"><i></i><%= core_running and "已连接" or "未连接" %></span>
+				<form method="post" action="<%= url(base .. "/service/restart") %>" style="display:inline">
+					<input type="hidden" name="token" value="<%= token %>" />
+					<button class="gx-btn sm" type="submit">重启核心</button>
+				</form>
 			</div>
 		</div>
-		<div class="cbi-value">
-			<label class="cbi-value-title"><%:Account Portal%></label>
-			<div class="cbi-value-field">
-				<input type="text" name="portal_url" value="<%= pcdata(portal_url) %>" class="cbi-input-text" />
-				<div class="cbi-value-description"><%:Portal used to bind this node to an account.%></div>
-			</div>
-		</div>
-	</div>
 
-	<div class="cbi-section">
-		<div class="cbi-map-descr">
-			<h3><%:Startup%></h3>
-		</div>
-		<div class="cbi-value">
-			<label class="cbi-value-title"><%:Auto-start on boot%></label>
-			<div class="cbi-value-field">
-				<input type="checkbox" name="enabled" value="1"<%= (autostart == '1') and ' checked="checked"' or '' %> />
-				<span class="cbi-value-description"><%:Start the Gullix service automatically when the router boots.%></span>
+		<div class="gx-srow2">
+			<div class="gx-sico2"><svg><use href="#gx-i-hub"></use></svg></div>
+			<div style="flex:1;min-width:0">
+				<div class="gx-stitle">网络诊断与地图</div>
+				<div class="gx-sdesc"><%= pcdata(status.network ~= "" and status.network or "等待核心上报") %></div>
+			</div>
+			<div class="ctl">
+				<span class="gx-pill off"><i></i><%= status.links %> 条连接</span>
 			</div>
 		</div>
-	</div>
 
-	<div class="cbi-section">
-		<div class="cbi-map-descr">
-			<h3><%:Firewall%></h3>
-		</div>
-		<div class="cbi-value">
-			<label class="cbi-value-title"><%:Firewall Rules%></label>
-			<div class="cbi-value-field">
+		<div class="gx-srow2">
+			<div class="gx-sico2"><svg><use href="#gx-i-shield"></use></svg></div>
+			<div style="flex:1;min-width:0">
+				<div class="gx-stitle">防火墙规则</div>
+				<div class="gx-sdesc">安装时自动添加，卸载时自动删除；也可在此手动开关</div>
+			</div>
+			<div class="ctl">
+				<span class="gx-pill <%= firewall and "ok" or "warn" %>"><i></i><%= firewall and "已安装" or "未安装" %></span>
 				<% if firewall then %>
-					<span class="label success"><%:Installed%></span>
+					<form method="post" action="<%= url(base .. "/firewall/remove") %>" style="display:inline">
+						<input type="hidden" name="token" value="<%= token %>" />
+						<button class="gx-btn sm danger" type="submit">移除</button>
+					</form>
 				<% else %>
-					<span class="label"><%:Not installed%></span>
+					<form method="post" action="<%= url(base .. "/firewall/add") %>" style="display:inline">
+						<input type="hidden" name="token" value="<%= token %>" />
+						<button class="gx-btn sm primary" type="submit">安装</button>
+					</form>
 				<% end %>
-				<div class="cbi-value-description"><%:Managed by /usr/share/gullix/firewall.sh (added on install, removed on uninstall).%></div>
 			</div>
 		</div>
 	</div>
 
-	<div class="cbi-section">
-		<div class="cbi-value">
-			<div class="cbi-value-field">
-				<input type="submit" class="cbi-button cbi-button-save important" value="<%:Save & Apply%>" />
-				<a class="cbi-button cbi-button-cancel" href="<%= url(base .. '/status') %>"><%:Cancel%></a>
+	<%# ---- 运行方式 ---- %>
+	<div class="gx-card">
+		<div class="gx-sect">运行方式</div>
+
+		<div class="gx-srow2">
+			<div class="gx-sico2"><svg><use href="#gx-i-power"></use></svg></div>
+			<div style="flex:1;min-width:0">
+				<div class="gx-stitle">开机启动</div>
+				<div class="gx-sdesc">路由器启动后自动拉起 Gullix 核心与本地桥</div>
+			</div>
+			<div class="ctl">
+				<form method="post" action="<%= url(base .. "/service/autostart") %>" style="display:inline">
+					<input type="hidden" name="token" value="<%= token %>" />
+					<input type="hidden" name="enabled" value="<%= (autostart == "1") and "0" or "1" %>" />
+					<button class="gx-sw <%= (autostart == "1") and "on" or "" %>" type="submit"
+						title="<%= (autostart == "1") and "点击关闭开机自启" or "点击开启开机自启" %>"></button>
+				</form>
+				<span class="gx-pill <%= (autostart == "1") and "ok" or "off" %>"><i></i><%= (autostart == "1") and "已开启" or "已关闭" %></span>
+			</div>
+		</div>
+
+		<div class="gx-srow2">
+			<div class="gx-sico2"><svg><use href="#gx-i-speed"></use></svg></div>
+			<div style="flex:1;min-width:0">
+				<div class="gx-stitle">IPv6 加速</div>
+				<div class="gx-sdesc">双方启用且有可用 IPv6 路径时优先直连，失败后回退 IPv4（由核心控制接口切换）</div>
+			</div>
+			<div class="ctl">
+				<span class="gx-pill blue"><i></i>核心侧配置</span>
 			</div>
 		</div>
 	</div>
-</form>
+
+	<%# ---- 核心参数 ---- %>
+	<form method="post" action="<%= url(base .. "/settings/save") %>">
+		<input type="hidden" name="token" value="<%= token %>" />
+		<div class="gx-card">
+			<div class="gx-sect">核心参数</div>
+			<div class="gx-form">
+				<div class="gx-field">
+					<label for="gx-node-name">节点名称</label>
+					<input type="text" id="gx-node-name" name="node_name" value="<%= pcdata(node_name) %>" />
+					<div class="hint">这台路由器在 Gullix 网络中的名字</div>
+				</div>
+				<div class="gx-field">
+					<label for="gx-core-port">核心控制端口</label>
+					<input type="number" id="gx-core-port" name="core_port" value="<%= pcdata(core_port) %>" min="1" max="65535" />
+					<div class="hint">仅监听回环地址，默认 9000</div>
+				</div>
+				<div class="gx-field">
+					<label for="gx-bridge-port">本地桥端口</label>
+					<input type="number" id="gx-bridge-port" name="bridge_port" value="<%= pcdata(bridge_port) %>" min="1" max="65535" />
+					<div class="hint">本页面查询核心所用端口，默认 8787</div>
+				</div>
+				<div class="gx-field">
+					<label for="gx-listen-port">P2P 转发端口</label>
+					<input type="number" id="gx-listen-port" name="listen_port" value="<%= pcdata(listen_port) %>" min="1" max="65535" />
+					<div class="hint">对外提供 TCP/UDP 转发，默认 5502</div>
+				</div>
+				<div class="gx-field">
+					<label for="gx-data-dir">数据目录</label>
+					<input type="text" id="gx-data-dir" name="data_dir" value="<%= pcdata(data_dir) %>" />
+					<div class="hint">存放 core.ini、控制证书与日志</div>
+				</div>
+				<div class="gx-field">
+					<label for="gx-log-level">日志级别</label>
+					<select id="gx-log-level" name="log_level">
+						<% for _, lv in ipairs({ "debug", "info", "warn", "error" }) do %>
+							<option value="<%= lv %>"<%= (lv == log_level) and ' selected="selected"' or "" %>><%= pcdata(lv) %></option>
+						<% end %>
+					</select>
+					<div class="hint">核心日志输出级别</div>
+				</div>
+				<div class="gx-field">
+					<label for="gx-portal">官网地址</label>
+					<input type="text" id="gx-portal" name="portal_url" value="<%= pcdata(portal_url) %>" />
+					<div class="hint">账号控制台，用于获取激活 Key</div>
+				</div>
+				<div class="gx-field">
+					<label for="gx-enabled">开机自启</label>
+					<select id="gx-enabled" name="enabled">
+						<option value="1"<%= (autostart == "1") and ' selected="selected"' or "" %>>开启</option>
+						<option value="0"<%= (autostart == "1") and "" or ' selected="selected"' %>>关闭</option>
+					</select>
+					<div class="hint">保存后立即生效并重启服务</div>
+				</div>
+			</div>
+			<div class="gx-btnrow" style="margin-top:22px">
+				<button class="gx-btn primary" type="submit">保存并应用</button>
+				<a class="gx-btn" href="<%= url(base .. "/status") %>">取消</a>
+			</div>
+		</div>
+	</form>
+
+	<div class="gx-info" style="margin-top:18px">
+		<svg><use href="#gx-i-info"></use></svg>
+		<div>核心版本 <%= pcdata(status.version ~= "" and status.version or "未知") %> · 最近更新 <%= pcdata(status.updated_at ~= "" and status.updated_at or "—") %></div>
+	</div>
+</div>
+
+<script>
+function gxCopy(id) {
+	var el = document.getElementById(id);
+	if (!el) return;
+	var text = (el.textContent || "").trim();
+	if (!text) return;
+	if (navigator.clipboard && navigator.clipboard.writeText) {
+		navigator.clipboard.writeText(text);
+	} else {
+		var ta = document.createElement("textarea");
+		ta.value = text;
+		document.body.appendChild(ta);
+		ta.select();
+		try { document.execCommand("copy"); } catch (e) {}
+		document.body.removeChild(ta);
+	}
+}
+</script>
+
 <%include "footer"%>

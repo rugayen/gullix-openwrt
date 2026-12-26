@@ -1,6 +1,9 @@
 -- LuCI controller: Gullix P2P core (OpenWrt 25.12 / LuCI 26.x)
 --
--- 兼容层要点（实测 ImmortalWrt 25.12.2 + LuCI 26.298 / luci-lua-runtime）：
+-- 界面仿照官方 Gullix Linux/Windows 客户端（Flutter）的布局、配色与信息层级，
+-- 全部文案使用简体中文。
+--
+-- 兼容层要点（实测 ImmortalWrt 25.12.2 + LuCI 26.x / luci-lua-runtime）：
 --   1) 控制器必须声明 module("luci.controller.gullix", package.seeall) 并提供
 --      index()；entry() 只能在 index() 内注册，顶层调用不会生效。
 --   2) SimpleForm / Map / NamedSection 等 CBI 类不是全局，需要 require "luci.cbi"。
@@ -8,6 +11,7 @@
 --   4) luci.sys.exec 可用（内部是 io.popen）。子进程访问本机 HTTP 必须关闭代理
 --      （uclient-fetch -Y off），否则会走 http_proxy 而失败。
 --   5) 写操作一律用 POST + LuCI CSRF token（post(...) 动作）。
+--   6) LuCI 26.x 模板里 <%= %> 是「原样输出」，需要转义时显式用 pcdata()。
 module("luci.controller.gullix", package.seeall)
 
 local BASE = "admin/services/gullix"
@@ -56,11 +60,11 @@ local function api_get(path)
 	local json = require "luci.jsonc"
 	local url = string.format("http://127.0.0.1:%d/api/%s", bridge_port(), path)
 	local out = sh(string.format("wget -q -O- -T 5 -Y off %s 2>/dev/null", url))
-	if out == "" then return nil, "bridge unreachable (127.0.0.1:" .. bridge_port() .. ")" end
+	if out == "" then return nil, "本地桥未响应（127.0.0.1:" .. bridge_port() .. "）" end
 	local ok, data = pcall(json.parse, out)
-	if not ok or type(data) ~= "table" then return nil, "invalid response from bridge" end
+	if not ok or type(data) ~= "table" then return nil, "本地桥返回数据异常" end
 	if data.ok == false or (data.error and data.error ~= "") then
-		return nil, data.error or "bridge error"
+		return nil, data.error or "本地桥返回错误"
 	end
 	return data, nil
 end
@@ -69,8 +73,158 @@ local function process_alive(name)
 	return sh("pidof " .. name) ~= ""
 end
 
+-- LuCI 26.x 兼容层的 http.formvalue 只保证能读 POST 体，
+-- GET 查询串要自己解析（设备页的筛选/搜索走 GET）。
+local function urldecode(s)
+	s = s:gsub("+", " ")
+	return (s:gsub("%%(%x%x)", function(h)
+		return string.char(tonumber(h, 16))
+	end))
+end
+
+local function query_get(name)
+	local http = require "luci.http"
+	local qs = http.getenv("QUERY_STRING")
+	if not qs or qs == "" then return nil end
+	for kv in qs:gmatch("[^&]+") do
+		local k, v = kv:match("^([^=]*)=?(.*)$")
+		if k and urldecode(k) == name then
+			return urldecode(v)
+		end
+	end
+	return nil
+end
+
 local function firewall_installed()
 	return sh("uci -q show firewall.gullix_bridge 2>/dev/null | head -1") ~= ""
+end
+
+-- ---------------------------------------------------------------------------
+-- 数据装配（把桥的原始字段整理成界面直接可用的中文结构）
+-- ---------------------------------------------------------------------------
+
+local function short(text, len)
+	text = tostring(text or "")
+	if text == "" then return "—" end
+	if #text <= (len or 12) then return text end
+	return text:sub(1, (len or 12)) .. "…"
+end
+
+local function device_icon(name)
+	local n = string.lower(tostring(name or ""))
+	if n:find("nas") or n:find("存储") then return "nas" end
+	if n:find("节点") or n:find("router") or n:find("路由") then return "router" end
+	return "pc"
+end
+
+local function device_status_text(d)
+	if d.online then return "已连接" end
+	if d.status == "unconnected" or d.status == "" or d.status == nil then return "未连接" end
+	return "离线"
+end
+
+local function trust_text(d)
+	if d.trust == "trusted" then return "已信任" end
+	if d.trust == "pending" then return "待确认" end
+	return "未信任"
+end
+
+local function decorate_devices(items)
+	local list = {}
+	for i, d in ipairs(items or {}) do
+		local name = d.name
+		if name == nil or name == "" then name = "未知设备" end
+		list[i] = {
+			name = name,
+			addr = (d.addr ~= "" and d.addr ~= nil) and d.addr or short(d.remote, 18),
+			remote = d.remote or "",
+			trust = d.trust or "none",
+			trust_text = trust_text(d),
+			online = (d.online == true),
+			status = d.status or "",
+			status_text = device_status_text(d),
+			master = d.master or "",
+			delay = d.delay or "",
+			forward = tonumber(d.forward) or 0,
+			icon = device_icon(name),
+		}
+	end
+	return list
+end
+
+-- 服务名形如 "协议|目标|端口"，取后两段做展示标签
+local function service_label(name)
+	local parts = {}
+	for p in string.gmatch(tostring(name or ""), "([^|]+)") do parts[#parts + 1] = p end
+	if #parts >= 3 then
+		return string.upper(parts[#parts]) .. " · " .. parts[#parts - 1]
+	end
+	if name == nil or name == "" then return "未命名服务" end
+	return (string.gsub(name, "_", " · "))
+end
+
+local function decorate_services(items)
+	local list = {}
+	for i, s in ipairs(items or {}) do
+		local published = (s.master == true)
+		list[i] = {
+			name = s.name or "",
+			label = service_label(s.name),
+			notice = s.notice or "",
+			proto = string.upper(tostring(s.proto or "")),
+			local_addr = s.local_addr or "",
+			remote = s.remote or "",
+			target = s.target or "",
+			published = published,
+			dir = published and "本机发布" or "正在访问",
+		}
+	end
+	return list
+end
+
+-- 一次性收集总览所需数据
+local function collect()
+	local status, err = api_get("status")
+	local devices = api_get("devices")
+	local services = api_get("services")
+
+	local dlist = decorate_devices(devices and devices.items)
+	local slist = decorate_services(services and services.items)
+
+	local online, published, accessing = 0, 0, 0
+	for _, d in ipairs(dlist) do
+		if d.online then online = online + 1 end
+	end
+	for _, s in ipairs(slist) do
+		if s.published then published = published + 1 else accessing = accessing + 1 end
+	end
+
+	local st = status or {}
+	return {
+		status = {
+			node = st.node or "",
+			node_id = st.node_id or "",
+			running = (st.running == true),
+			links = tonumber(st.links) or 0,
+			forwards = tonumber(st.forwards) or 0,
+			version = st.version or "",
+			network = st.network or "",
+			updated_at = st.updated_at or "",
+		},
+		devices = dlist,
+		services = slist,
+		dev_count = #dlist,
+		svc_count = #slist,
+		online_count = online,
+		published_count = published,
+		accessing_count = accessing,
+		core_running = process_alive("gullix-core"),
+		bridge_running = process_alive("gullix-bridge"),
+		autostart = cfg_get("enabled", "0"),
+		firewall = firewall_installed(),
+		err = err,
+		base = BASE,
+	}
 end
 
 -- ---------------------------------------------------------------------------
@@ -81,16 +235,16 @@ function index()
 	local page
 
 	page = entry({ "admin", "services", "gullix" },
-		alias("admin", "services", "gullix", "status"), _("Gullix"), 60)
+		alias("admin", "services", "gullix", "status"), _("Gullix 点对点网络"), 60)
 
 	entry({ "admin", "services", "gullix", "status" },
-		call("gullix_status"), _("Dashboard"), 10).leaf = true
+		call("gullix_status"), _("总览"), 10).leaf = true
 	entry({ "admin", "services", "gullix", "devices" },
-		call("gullix_devices"), _("Devices"), 20).leaf = true
+		call("gullix_devices"), _("设备"), 20).leaf = true
 	entry({ "admin", "services", "gullix", "services" },
-		call("gullix_services"), _("Services"), 30).leaf = true
+		call("gullix_services"), _("服务"), 30).leaf = true
 	entry({ "admin", "services", "gullix", "settings" },
-		call("gullix_settings"), _("Settings"), 40).leaf = true
+		call("gullix_settings"), _("设置"), 40).leaf = true
 
 	-- JSON 接口（页面自动刷新）
 	entry({ "admin", "services", "gullix", "api", "status" },
@@ -121,73 +275,86 @@ end
 -- 页面
 -- ---------------------------------------------------------------------------
 
+-- 总览
 function gullix_status()
 	local http = require "luci.http"
 
-	local status, err = api_get("status")
-	local devices = api_get("devices")
-	local services = api_get("services")
-
-	local scope = {
-		status = status or {},
-		devices = (devices and devices.items) or {},
-		services = (services and services.items) or {},
-		core_running = process_alive("gullix-core"),
-		bridge_running = process_alive("gullix-bridge"),
-		autostart = cfg_get("enabled", "0"),
-		firewall = firewall_installed(),
-		err = err,
-		base = BASE,
-	}
+	local scope = collect()
+	scope.nav_current = "status"
 
 	http.prepare_content("text/html")
 	require("luci.template").render("gullix/status", scope)
 end
 
+-- 设备
 function gullix_devices()
 	local http = require "luci.http"
 
-	local devices, err = api_get("devices")
+	local scope = collect()
 
-	local scope = {
-		devices = (devices and devices.items) or {},
-		err = err,
-		base = BASE,
-	}
+	scope.nav_current = "devices"
+
+	-- 过滤：全部 / 在线 / 离线 + 关键字
+	local filter = query_get("filter") or "all"
+	if filter ~= "online" and filter ~= "offline" then filter = "all" end
+	local keyword = (query_get("q") or ""):lower()
+
+	local shown = {}
+	for _, d in ipairs(scope.devices) do
+		local keep = true
+		if filter == "online" then keep = d.online
+		elseif filter == "offline" then keep = not d.online end
+		if keep and keyword ~= "" then
+			local hay = string.lower(d.name .. " " .. d.addr .. " " .. d.remote)
+			keep = hay:find(keyword) ~= nil
+		end
+		if keep then shown[#shown + 1] = d end
+	end
+	scope.dev_filter = filter
+	scope.keyword = keyword
+	scope.shown = shown
+	scope.shown_count = #shown
 
 	http.prepare_content("text/html")
 	require("luci.template").render("gullix/devices", scope)
 end
 
+-- 服务
 function gullix_services()
 	local http = require "luci.http"
 
-	local services, err = api_get("services")
+	local scope = collect()
+	scope.nav_current = "services"
 
-	local scope = {
-		services = (services and services.items) or {},
-		err = err,
-		base = BASE,
-	}
+	local accessing, published = {}, {}
+	for _, s in ipairs(scope.services) do
+		if s.published then published[#published + 1] = s else accessing[#accessing + 1] = s end
+	end
+	scope.accessing = accessing
+	scope.published = published
 
 	http.prepare_content("text/html")
 	require("luci.template").render("gullix/services", scope)
 end
 
+-- 设置
 function gullix_settings()
 	local http = require "luci.http"
 
-	local scope = {
-		core_port = cfg_get("core_port", "9000"),
-		bridge_port = cfg_get("bridge_port", "8787"),
-		data_dir = cfg_get("data_dir", "/var/lib/gullix"),
-		portal_url = cfg_get("portal_url", "https://2t2t.top"),
-		log_level = cfg_get("log_level", "info"),
-		node_name = cfg_get("node_name", "openwrt"),
-		autostart = cfg_get("enabled", "0"),
-		firewall = firewall_installed(),
-		base = BASE,
-	}
+	local scope = collect()
+	scope.nav_current = "settings"
+
+	local cfg, cerr = api_get("config")
+	scope.cfg = cfg or {}
+	scope.cfg_err = cerr
+
+	scope.core_port = cfg_get("core_port", "9000")
+	scope.bridge_port = cfg_get("bridge_port", "8787")
+	scope.data_dir = cfg_get("data_dir", "/var/lib/gullix")
+	scope.portal_url = cfg_get("portal_url", "https://2t2t.top")
+	scope.log_level = cfg_get("log_level", "info")
+	scope.node_name = cfg_get("node_name", "openwrt")
+	scope.listen_port = cfg_get("listen_port", "5502")
 
 	http.prepare_content("text/html")
 	require("luci.template").render("gullix/settings", scope)
@@ -199,10 +366,29 @@ function api_status()
 	local json = require "luci.jsonc"
 
 	local status, err = api_get("status")
+	local devices = api_get("devices")
+	local services = api_get("services")
+
+	local dlist = decorate_devices(devices and devices.items)
+	local slist = decorate_services(services and services.items)
+
+	local online, published, accessing = 0, 0, 0
+	for _, d in ipairs(dlist) do
+		if d.online then online = online + 1 end
+	end
+	for _, s in ipairs(slist) do
+		if s.published then published = published + 1 else accessing = accessing + 1 end
+	end
+
 	local payload = {
 		ok = (err == nil),
 		error = err,
 		status = status,
+		dev_count = #dlist,
+		svc_count = #slist,
+		online_count = online,
+		published_count = published,
+		accessing_count = accessing,
 		core_running = process_alive("gullix-core"),
 		bridge_running = process_alive("gullix-bridge"),
 		autostart = cfg_get("enabled", "0"),
@@ -256,8 +442,8 @@ function firewall_remove() firewall(false) end
 function settings_save()
 	local http = require "luci.http"
 
-	local numeric = { core_port = true, bridge_port = true }
-	local fields = { "core_port", "bridge_port", "data_dir", "portal_url", "log_level", "node_name" }
+	local numeric = { core_port = true, bridge_port = true, listen_port = true }
+	local fields = { "core_port", "bridge_port", "listen_port", "data_dir", "portal_url", "log_level", "node_name" }
 
 	for _, f in ipairs(fields) do
 		local v = http.formvalue(f)

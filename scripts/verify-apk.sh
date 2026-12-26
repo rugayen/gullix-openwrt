@@ -95,6 +95,10 @@ done
 for v in status devices services settings; do
 	[ -f "$TESTROOT/usr/lib/lua/luci/view/gullix/$v.htm" ] || { echo "!! 缺少 LuCI 视图 $v.htm" >&2; fail=1; }
 done
+# 共享片段（样式表 + 子导航）
+for f in style.inc.htm nav.inc.htm; do
+	[ -f "$TESTROOT/usr/lib/lua/luci/view/gullix/$f" ] || { echo "!! 缺少 LuCI 片段 $f" >&2; fail=1; }
+done
 # 每个视图模板都必须带主题外壳 header/footer，
 # 少一个就会渲染成没有 CSS/导航的裸片段（用户看到的就是「页面坏了」）
 for v in status devices services settings; do
@@ -102,6 +106,8 @@ for v in status devices services settings; do
 	[ -f "$p" ] || continue
 	grep -q 'include "header"' "$p" || { echo "!! $v.htm 缺少 <%include \"header\"%>（页面会渲染成裸片段）" >&2; fail=1; }
 	grep -q 'include "footer"' "$p" || { echo "!! $v.htm 缺少 <%include \"footer\"%>（页面会渲染成裸片段）" >&2; fail=1; }
+	grep -q 'include "gullix/style.inc"' "$p" || { echo "!! $v.htm 未引入共享样式表 gullix/style.inc" >&2; fail=1; }
+	grep -q 'include "gullix/nav.inc"' "$p" || { echo "!! $v.htm 未引入共享导航 gullix/nav.inc" >&2; fail=1; }
 done
 [ -x "$TESTROOT/usr/share/gullix/firewall.sh" ] || { echo "!! 缺少防火墙脚本" >&2; fail=1; }
 [ -f "$TESTROOT/etc/init.d/gullix" ]      || { echo "!! 缺少 init 脚本" >&2; fail=1; }

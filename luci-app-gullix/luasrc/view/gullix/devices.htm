@@ -1,74 +1,111 @@
-<%# Trusted device list -%>
+<%# 设备页 —— 仿照官方客户端「设备」页布局 -%>
 <%include "header"%>
-<%
-local dev_list = devices or {}
-local has_err = (err ~= nil and err ~= "")
-%>
+<%include "gullix/style.inc"%>
 
-<h2 name="content"><%:Trusted Devices%></h2>
+<h2 name="content" style="display:none">设备</h2>
 
-<% if has_err then %>
-<div class="alert alert-warning" role="alert">
-	<strong><%:Bridge error%>:</strong> <%= pcdata(err) %>
-</div>
-<% end %>
+<div class="gx-wrap">
+	<%include "gullix/nav.inc"%>
 
-<div class="cbi-section">
-	<div class="cbi-map-descr">
-		<h3><%:Peers%> (<%= #dev_list %>)</h3>
-	</div>
-	<% if #dev_list == 0 then %>
-	<div class="cbi-value">
-		<label class="cbi-value-title"><%:Status%></label>
-		<div class="cbi-value-field"><em><%:No peer connected%></em></div>
-	</div>
-	<% else %>
-	<div class="cbi-section">
-		<table class="table">
-			<tr class="cbi-rowstyle-1 table-titles">
-				<th><%:Name%></th>
-				<th><%:Remote Key%></th>
-				<th><%:Status%></th>
-				<th><%:Trust%></th>
-				<th><%:Delay%></th>
-			</tr>
-			<% for _, d in ipairs(dev_list) do %>
-			<tr class="cbi-rowstyle-2">
-				<td><%= pcdata(d.name or "-") %></td>
-				<td><code><%= pcdata(d.remote or "-") %></code></td>
-				<td>
-					<% if d.online then %>
-						<span class="label success"><%:online%></span>
-					<% else %>
-						<span class="label"><%= pcdata(d.status or "offline") %></span>
-					<% end %>
-				</td>
-				<td>
-					<% if d.trust == 'trusted' then %>
-						<span class="label success"><%:trusted%></span>
-					<% elseif d.trust == 'pending' then %>
-						<span class="label warning"><%:pending%></span>
-					<% else %>
-						<span class="label"><%:none%></span>
-					<% end %>
-				</td>
-				<td><%= pcdata(d.delay or "-") %></td>
-			</tr>
-			<% end %>
-		</table>
-	</div>
-	<% end %>
-</div>
-
-<div class="cbi-section">
-	<div class="cbi-map-descr">
-		<h3><%:Information%></h3>
-	</div>
-	<div class="cbi-value">
-		<label class="cbi-value-title"><%:Hint%></label>
-		<div class="cbi-value-field">
-			<%:Peers appear here after the node connects to the Gullix network. Trusted peers are listed in the core whitelist.%>
+	<div class="gx-head">
+		<div>
+			<h1 class="gx-title">你的设备，始终在一起</h1>
+			<div class="gx-sub">安全连接你的电脑、NAS 与硬件节点。</div>
 		</div>
 	</div>
+
+	<% if err then %>
+		<div class="gx-info bad">
+			<svg><use href="#gx-i-info"></use></svg>
+			<div><strong>读取设备列表失败</strong><br /><%= pcdata(err) %></div>
+		</div>
+	<% end %>
+
+	<%# ---- 顶部说明面板 ---- %>
+	<div class="gx-card">
+		<div class="gx-sect">通过公钥连接设备</div>
+		<div class="gx-sub" style="margin-top:0;margin-bottom:14px">
+			同账号设备会自动显示在下方，可直接连接。连接其他设备时，可以输入对方的公钥。
+		</div>
+		<div class="gx-btnrow">
+			<span class="gx-pill blue"><i></i>本机公钥可在「设置」页复制</span>
+			<a class="gx-btn" href="<%= url(base .. "/settings") %>"><svg><use href="#gx-i-key"></use></svg>复制本机公钥给对方</a>
+			<a class="gx-btn" href="<%= url(base .. "/settings") %>"><svg><use href="#gx-i-shield"></use></svg>管理信任</a>
+		</div>
+	</div>
+
+	<%# ---- 筛选条 ---- %>
+	<form class="gx-filter" method="get" action="<%= url(base .. "/devices") %>">
+		<input type="hidden" name="filter" value="<%= dev_filter %>" />
+		<a class="gx-chip <%= dev_filter ~= "online" and dev_filter ~= "offline" and "on" or "" %>"
+		   href="<%= url(base .. "/devices") %>">全部 <%= dev_count %></a>
+		<a class="gx-chip <%= dev_filter == "online" and "on" or "" %>"
+		   href="<%= url(base .. "/devices") .. "?filter=online" %>">在线 <%= online_count %></a>
+		<a class="gx-chip <%= dev_filter == "offline" and "on" or "" %>"
+		   href="<%= url(base .. "/devices") .. "?filter=offline" %>">离线 <%= (dev_count - online_count) %></a>
+		<span class="gx-search">
+			<svg><use href="#gx-i-dev"></use></svg>
+			<input type="text" name="q" value="<%= pcdata(keyword) %>" placeholder="搜索名称、地址或公钥" />
+		</span>
+		<% if dev_filter ~= "all" or keyword ~= "" then %>
+			<a class="gx-chip" href="<%= url(base .. "/devices") %>">清除筛选</a>
+		<% end %>
+	</form>
+
+	<%# ---- 设备卡片网格 ---- %>
+	<% if #shown == 0 then %>
+		<div class="gx-card">
+			<div class="gx-empty">
+				<div class="ei"><svg><use href="#gx-i-dev"></use></svg></div>
+				<div class="et">
+					<% if keyword ~= "" or dev_filter ~= "all" then %>没有找到匹配的设备<% else %>设备的故事，从连接开始<% end %>
+				</div>
+				<div class="ed">在另一台设备上用同一账号激活 Gullix，即可在这里看到它。</div>
+				<a class="gx-btn" href="<%= url(base .. "/status") %>"><svg><use href="#gx-i-plus"></use></svg>添加设备</a>
+			</div>
+		</div>
+	<% else %>
+		<div class="gx-dgrid">
+			<% for _, d in ipairs(shown) do %>
+				<div class="gx-dcard">
+					<div class="top">
+						<div class="gx-dico <%= d.online and "on" or "" %>" style="width:44px;height:44px">
+							<% if d.icon == "nas" then %><svg><use href="#gx-i-nas"></use></svg>
+							<% elseif d.icon == "router" then %><svg><use href="#gx-i-router"></use></svg>
+							<% else %><svg><use href="#gx-i-pc"></use></svg><% end %>
+						</div>
+						<div style="flex:1"></div>
+						<span class="gx-pill <%= d.online and "ok" or "off" %>"><i></i><%= d.status_text %></span>
+					</div>
+					<div class="nm"><%= pcdata(d.name) %></div>
+					<div class="ad"><%= pcdata(d.addr) %></div>
+					<div style="margin-top:10px">
+						<span class="gx-pill <%= d.trust == "trusted" and "blue" or (d.trust == "pending" and "warn" or "off") %>">
+							<i></i><%= d.trust_text %>
+						</span>
+						<% if d.delay ~= "" then %>
+							<span class="gx-pill off"><i></i>延迟 <%= pcdata(d.delay) %></span>
+						<% end %>
+					</div>
+					<div class="st">
+						<span class="gx-pill <%= d.online and "ok" or "off" %>"><i></i><%= d.status_text %></span>
+						<span style="font-size:11px;color:#8995AA"><%= d.forward %> 项转发</span>
+					</div>
+					<div class="ft">
+						<span style="font-size:10.5px;color:#96A0B2">设备公钥</span>
+						<span style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:10.5px;color:#5A6A85">
+							<%= pcdata(d.remote ~= "" and d.remote:sub(1, 12) or "—") %>
+						</span>
+					</div>
+				</div>
+			<% end %>
+		</div>
+	<% end %>
+
+	<div class="gx-info" style="margin-top:18px">
+		<svg><use href="#gx-i-shield"></use></svg>
+		<div>设备身份通过公钥校验。未知设备接入时，由接收方选择接受、拒绝或屏蔽。当前显示 <%= shown_count %> / <%= dev_count %> 台设备。</div>
+	</div>
 </div>
+
 <%include "footer"%>

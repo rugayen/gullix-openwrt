@@ -1,60 +1,101 @@
-<%# Published service (forward) list -%>
+<%# 服务页 —— 仿照官方客户端「服务」页布局 -%>
 <%include "header"%>
-<%
-local svc_list = services or {}
-local has_err = (err ~= nil and err ~= "")
-%>
+<%include "gullix/style.inc"%>
 
-<h2 name="content"><%:Published & Mapped Services%></h2>
+<h2 name="content" style="display:none">服务</h2>
 
-<% if has_err then %>
-<div class="alert alert-warning" role="alert">
-	<strong><%:Bridge error%>:</strong> <%= pcdata(err) %>
-</div>
-<% end %>
+<div class="gx-wrap">
+	<%include "gullix/nav.inc"%>
 
-<div class="cbi-section">
-	<div class="cbi-map-descr">
-		<h3><%:Forwards%> (<%= #svc_list %>)</h3>
-	</div>
-	<% if #svc_list == 0 then %>
-	<div class="cbi-value">
-		<label class="cbi-value-title"><%:Status%></label>
-		<div class="cbi-value-field"><em><%:No service published%></em></div>
-	</div>
-	<% else %>
-	<div class="cbi-section">
-		<table class="table">
-			<tr class="cbi-rowstyle-1 table-titles">
-				<th><%:Name%></th>
-				<th><%:Proto%></th>
-				<th><%:Local Address%></th>
-				<th><%:Peer%></th>
-				<th><%:Target%></th>
-			</tr>
-			<% for _, s in ipairs(svc_list) do %>
-			<tr class="cbi-rowstyle-2">
-				<td><%= pcdata(s.name or "-") %></td>
-				<td><%= pcdata(s.proto or "-") %></td>
-				<td><code><%= pcdata(s.local_addr or "-") %></code></td>
-				<td><code><%= pcdata(s.remote or "-") %></code></td>
-				<td><%= pcdata(s.target or "-") %></td>
-			</tr>
-			<% end %>
-		</table>
-	</div>
-	<% end %>
-</div>
-
-<div class="cbi-section">
-	<div class="cbi-map-descr">
-		<h3><%:Information%></h3>
-	</div>
-	<div class="cbi-value">
-		<label class="cbi-value-title"><%:Hint%></label>
-		<div class="cbi-value-field">
-			<%:Forwards are created from the Gullix client or the core control API and are listed here read-only.%>
+	<div class="gx-head">
+		<div>
+			<h1 class="gx-title">让服务跨越网络</h1>
+			<div class="gx-sub">访问远端服务，或把本地服务分享给信任的设备。</div>
 		</div>
 	</div>
+
+	<% if err then %>
+		<div class="gx-info bad">
+			<svg><use href="#gx-i-info"></use></svg>
+			<div><strong>读取服务列表失败</strong><br /><%= pcdata(err) %></div>
+		</div>
+	<% end %>
+
+	<%# ---- 两个分页（对应客户端的 ChoiceChip） ---- %>
+	<div class="gx-filter">
+		<span class="gx-chip on">我正在访问&nbsp;<%= #accessing %></span>
+		<span class="gx-chip">我发布的服务&nbsp;<%= #published %></span>
+	</div>
+
+	<div class="gx-info">
+		<svg><use href="#gx-i-info"></use></svg>
+		<div>把对方发布的服务映射到本机端口，然后通过本地地址访问。已获准连接的设备可访问已发布服务。</div>
+	</div>
+
+	<%# ---- 访问中的服务 ---- %>
+	<div class="gx-card">
+		<div class="gx-sect">访问中的服务</div>
+		<% if #accessing == 0 then %>
+			<div class="gx-empty">
+				<div class="ei"><svg><use href="#gx-i-link"></use></svg></div>
+				<div class="et">还没有访问中的服务</div>
+				<div class="ed">选择一台在线设备，查看它发布的服务。</div>
+				<a class="gx-btn" href="<%= url(base .. "/devices") %>"><svg><use href="#gx-i-dev"></use></svg>选择在线设备</a>
+			</div>
+		<% else %>
+			<% for _, s in ipairs(accessing) do %>
+				<div class="gx-srow">
+					<div class="gx-sico"><svg><use href="#gx-i-swap"></use></svg></div>
+					<div style="flex:1;min-width:0">
+						<div class="gx-sname"><%= pcdata(s.notice ~= "" and s.notice or s.label) %></div>
+						<div class="gx-smeta">
+							<%= pcdata(s.proto) %> · 本机地址 <%= pcdata(s.local_addr ~= "" and s.local_addr or "—") %>
+							<% if s.remote ~= "" then %> · 对端 <%= pcdata(s.remote:sub(1, 16)) %><% end %>
+						</div>
+					</div>
+					<div class="act">
+						<span class="gx-pill blue"><i></i><%= s.dir %></span>
+						<% if s.target ~= "" then %>
+							<span class="gx-pill off"><i></i>目标 <%= pcdata(s.target) %></span>
+						<% end %>
+					</div>
+				</div>
+			<% end %>
+		<% end %>
+	</div>
+
+	<%# ---- 本机发布的服务 ---- %>
+	<div class="gx-card">
+		<div class="gx-sect">本机发布的服务</div>
+		<% if #published == 0 then %>
+			<div class="gx-empty">
+				<div class="ei"><svg><use href="#gx-i-grid"></use></svg></div>
+				<div class="et">把你的服务带到远方</div>
+				<div class="ed">例如本地网页、SSH、游戏服务器，支持 TCP / UDP。</div>
+			</div>
+		<% else %>
+			<% for _, s in ipairs(published) do %>
+				<div class="gx-srow">
+					<div class="gx-sico pub"><svg><use href="#gx-i-grid"></use></svg></div>
+					<div style="flex:1;min-width:0">
+						<div class="gx-sname"><%= pcdata(s.notice ~= "" and s.notice or s.label) %></div>
+						<div class="gx-smeta">
+							<%= pcdata(s.proto) %> · 转发到 <%= pcdata(s.remote ~= "" and s.remote or (s.target ~= "" and s.target or "—")) %>
+							<% if s.local_addr ~= "" then %> · 监听 <%= pcdata(s.local_addr) %><% end %>
+						</div>
+					</div>
+					<div class="act">
+						<span class="gx-pill ok"><i></i><%= s.dir %></span>
+					</div>
+				</div>
+			<% end %>
+		<% end %>
+	</div>
+
+	<div class="gx-info" style="margin-top:18px">
+		<svg><use href="#gx-i-info"></use></svg>
+		<div>转发由 Gullix 客户端或核心控制接口创建，此处为只读视图。当前共 <%= svc_count %> 项服务（<%= #accessing %> 项访问中 · <%= #published %> 项本机发布）。</div>
+	</div>
 </div>
+
 <%include "footer"%>

@@ -174,6 +174,11 @@ for v in status devices services settings; do
 	install -m 0644 "$ROOT/luci-app-gullix/luasrc/view/gullix/$v.htm" \
 		"$d/usr/lib/lua/luci/view/gullix/$v.htm"
 done
+# 共享片段：样式表（style.inc.htm）与顶部子导航（nav.inc.htm）
+install -m 0644 "$ROOT/luci-app-gullix/luasrc/view/gullix/style.inc.htm" \
+	"$d/usr/lib/lua/luci/view/gullix/style.inc.htm"
+install -m 0644 "$ROOT/luci-app-gullix/luasrc/view/gullix/nav.inc.htm" \
+	"$d/usr/lib/lua/luci/view/gullix/nav.inc.htm"
 install -m 0755 "$ROOT/files/usr/share/gullix/firewall.sh" "$d/usr/share/gullix/firewall.sh"
 install -m 0755 "$ROOT/files/usr/share/gullix/post-install" "$d/usr/share/gullix/post-install"
 install -m 0755 "$ROOT/files/usr/share/gullix/pre-deinstall" "$d/usr/share/gullix/pre-deinstall"

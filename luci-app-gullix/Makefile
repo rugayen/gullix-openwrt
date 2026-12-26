@@ -36,6 +36,8 @@ define Package/luci-app-gullix/install
 	$(INSTALL_DATA) ./luasrc/view/gullix/devices.htm $(1)/usr/lib/lua/luci/view/gullix/
 	$(INSTALL_DATA) ./luasrc/view/gullix/services.htm $(1)/usr/lib/lua/luci/view/gullix/
 	$(INSTALL_DATA) ./luasrc/view/gullix/settings.htm $(1)/usr/lib/lua/luci/view/gullix/
+	$(INSTALL_DATA) ./luasrc/view/gullix/style.inc.htm $(1)/usr/lib/lua/luci/view/gullix/
+	$(INSTALL_DATA) ./luasrc/view/gullix/nav.inc.htm $(1)/usr/lib/lua/luci/view/gullix/
 	$(INSTALL_BIN) $(GULLIX_FILES)/usr/share/gullix/firewall.sh $(1)/usr/share/gullix/
 	$(INSTALL_BIN) $(GULLIX_FILES)/usr/share/gullix/post-install $(1)/usr/share/gullix/
 	$(INSTALL_BIN) $(GULLIX_FILES)/usr/share/gullix/pre-deinstall $(1)/usr/share/gullix/
