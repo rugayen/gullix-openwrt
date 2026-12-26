@@ -77,7 +77,8 @@ fw4 根本不认（会报 `specifies unknown option 'name'`）。因此本项目
 | `gullix_control` | WAN → 核心 gRPC 控制端口（默认 9000，REJECT） |
 
 脚本会先探测区域是否存在（`lan` / `wan`），区域不存在就不建对应规则，避免 fw4 整条跳过。
-安装 luci 包时 `.post-install` 自动添加，卸载时 `.pre-deinstall` 自动删除。
+安装 luci 包时 `.post-install` 自动添加，卸载时 `.pre-deinstall` 自动删除；
+一键安装脚本在 `apk add` 之后还会显式补一次（同版本覆盖安装时 apk 不会执行包内脚本）。
 
 ## 在线安装（一键）
 
@@ -88,17 +89,21 @@ curl -fsSL https://raw.githubusercontent.com/rugayen/gullix-openwrt/main/scripts
 ```
 
 脚本逻辑：识别 `uname -m` 架构（x86_64→amd64 / aarch64→arm64 / armv7*→armv7 / i386→x86）
-→ 取 GitHub 最新 release tag（跟随上游）→ 下载 `gullix-bridge_<ver>-r1_<arch>.apk` 与
-`luci-app-gullix_<ver>-r1_all.apk` → `apk add --allow-untrusted` → 检查/补装 `luci-lua-runtime`
+→ 取 GitHub 最新 release tag（跟随上游）→ **从 release 资产清单里读出真实包名**（`rN` 修订号随包内容变化）
+→ `apk add --allow-untrusted` → 显式补一次防火墙规则 → 检查/补装 `luci-lua-runtime`
 → `uci set gullix.enabled='1'` + `init.d enable/start`。
+
+> apk 只在「包版本变化」时才执行包内 `.post-install`；同版本覆盖安装不会跑，
+> 所以一键安装脚本在 `apk add` 之后会再显式调用一次 `firewall.sh add`（幂等）。
 
 ## 部署（路由器上，手动）
 
 ```sh
 # 版本号见最新 release tag（跟随上游），架构按路由器实际选择
-apk add --allow-untrusted gullix-bridge_<ver>-r1_<arch>.apk
-apk add --allow-untrusted luci-app-gullix_<ver>-r1_all.apk
+apk add --allow-untrusted gullix-bridge_<ver>-r<N>_<arch>.apk
+apk add --allow-untrusted luci-app-gullix_<ver>-r<N>_all.apk
 apk add --allow-untrusted luci-lua-runtime luci-compat   # LuCI 26.x 兼容层（精简固件需要）
+/usr/share/gullix/firewall.sh add                        # 同版本覆盖安装时 apk 不跑 post-install，手动补一次
 uci set gullix.@gullix[0].enabled='1'
 uci set gullix.@gullix[0].portal_url='https://2t2t.top'
 uci commit gullix

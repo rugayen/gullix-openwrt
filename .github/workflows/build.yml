@@ -10,6 +10,7 @@ permissions:
 
 env:
   ARCHS: "amd64 arm64 armv7 x86"
+  PKG_RELEASE: "2"
 
 jobs:
   build-release:
@@ -138,13 +139,14 @@ jobs:
             ### 手动安装
 
             ```sh
-            apk add --allow-untrusted gullix-bridge_${{ steps.up.outputs.version }}-r1_<arch>.apk
-            apk add --allow-untrusted luci-app-gullix_${{ steps.up.outputs.version }}-r1_all.apk
+            apk add --allow-untrusted gullix-bridge_${{ steps.up.outputs.version }}-r${{ env.PKG_RELEASE }}_<arch>.apk
+            apk add --allow-untrusted luci-app-gullix_${{ steps.up.outputs.version }}-r${{ env.PKG_RELEASE }}_all.apk
             /etc/init.d/gullix enable
             /etc/init.d/gullix start
             ```
 
             `<arch>` 取 `amd64` / `arm64` / `armv7` / `x86`（与上游 node 包命名一致）。
+            包修订号 `rN` 随包内容变化递增，以 Release 资产列表里的实际文件名为准。
 
             LuCI 入口：**服务 → Gullix**（仪表盘含启动/停止/重启按钮与自启开关）
 

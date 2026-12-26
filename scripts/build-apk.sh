@@ -18,7 +18,10 @@
 set -e
 
 VER="${VER:-26.3}"
-PKG_RELEASE="${PKG_RELEASE:-1}"
+# apk 包修订号：包内容变化时递增（r1 -> r2 ...）。
+# 版本号主体始终跟随上游 tag，只有修订号由我们维护，
+# 这样同一次上游版本下的包更新也会被 apk 识别为「升级」，从而执行包内安装脚本。
+PKG_RELEASE="${PKG_RELEASE:-2}"
 ARCHS="${ARCHS:-amd64 arm64 armv7 x86}"
 UPSTREAM_TAG="${UPSTREAM_TAG:-v$VER}"
 UPSTREAM_REPO="${UPSTREAM_REPO:-Gullix-Development-Team/Gullix}"

@@ -1,4 +1,5 @@
 <%# LuCI dashboard for the Gullix P2P core -%>
+<%include "header"%>
 <%
 local st = status or {}
 local dev_list = devices or {}
@@ -208,3 +209,4 @@ local has_err = (err ~= nil and err ~= "")
 	}
 	if (window.setInterval) window.setInterval(gullixRefresh, 5000);
 </script>
+<%include "footer"%>

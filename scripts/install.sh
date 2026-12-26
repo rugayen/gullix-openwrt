@@ -94,15 +94,23 @@ if [ -z "$VER" ]; then
 else
     TAG="v$VER"
 fi
-log "版本：$TAG（包版本 $VER-r1）"
+log "版本：$TAG"
 
 # ----------------------------------------------------------------------------
 # 4) 下载并安装
 # ----------------------------------------------------------------------------
 BASE="https://github.com/$REPO/releases/download/$TAG"
 PKGREL="${PKGREL:-r1}"
-BRIDGE_APK="gullix-bridge_${VER}-${PKGREL}_${APKARCH}.apk"
-LUCI_APK="luci-app-gullix_${VER}-${PKGREL}_all.apk"
+
+# 从 release 资产清单里取真实包名：apk 包修订号 rN 会随包内容变化递增，
+# 写死 r1 会在包更新后下载到不存在的文件名，所以这里以清单为准。
+log "解析 release 资产包名..."
+fetch "https://api.github.com/repos/$REPO/releases/tags/$TAG" "$TMP/rel" >/dev/null 2>&1 || true
+BRIDGE_APK=$(sed -n 's/.*"name"[[:space:]]*:[[:space:]]*"\(gullix-bridge_[^"]*_'"$APKARCH"'\.apk\)".*/\1/p' "$TMP/rel" 2>/dev/null | head -1)
+LUCI_APK=$(sed -n 's/.*"name"[[:space:]]*:[[:space:]]*"\(luci-app-gullix_[^"]*_all\.apk\)".*/\1/p' "$TMP/rel" 2>/dev/null | head -1)
+[ -n "$BRIDGE_APK" ] || BRIDGE_APK="gullix-bridge_${VER}-${PKGREL}_${APKARCH}.apk"
+[ -n "$LUCI_APK" ]  || LUCI_APK="luci-app-gullix_${VER}-${PKGREL}_all.apk"
+log "包名：$BRIDGE_APK / $LUCI_APK"
 
 log "下载安装包..."
 fetch "$BASE/$BRIDGE_APK" "$TMP/bridge.apk" \
@@ -124,6 +132,14 @@ apk add --allow-untrusted --force-non-repository --force-missing-repositories "$
     || apk add --allow-untrusted --force-non-repository "$TMP/bridge.apk" "$TMP/luci.apk" \
     || apk add --allow-untrusted --force-non-repository --force-broken-world "$TMP/bridge.apk" "$TMP/luci.apk" \
     || fail "apk 安装失败（检查网络、剩余空间，以及 /etc/apk/arch 与包架构是否匹配）"
+
+# apk 只在「包版本发生变化」时才执行包内的 post-install 脚本；
+# 同版本覆盖安装（例如上游版本号不变但包内容更新了）不会跑，
+# 所以这里显式补一次防火墙规则（幂等），保证「安装即加规则」始终成立。
+if [ -x /usr/share/gullix/firewall.sh ]; then
+    /usr/share/gullix/firewall.sh add >/dev/null 2>&1 || true
+    log "防火墙规则：$(/usr/share/gullix/firewall.sh status 2>/dev/null || echo 未知)"
+fi
 
 # ----------------------------------------------------------------------------
 # 5) 配置（升级保留既有配置；全新安装写默认值）
