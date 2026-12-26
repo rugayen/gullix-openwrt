@@ -1,0 +1,86 @@
+#!/bin/sh
+# ============================================================================
+# 用「OpenWrt 25.12 官方自带的 apk」校验 .apk 包是否真机能装
+#
+# 做法：下载 OpenWrt 25.12 x86/64 rootfs，取出里面的 /usr/bin/apk
+#       （apk-tools 3.0.5，musl 动态链接，用它自带的 ld-musl 跑），
+#       然后把待测包装进一个空 root 里 add 一遍，能装上才算合格。
+#
+# 环境变量:
+#   OW_VER    OpenWrt 版本，默认 25.12.7
+#   OW_TARGET OpenWrt target，默认 x86/64
+#   OUT       待校验包目录，默认 release
+#   WORK      中间目录，默认 .build/verify
+# ============================================================================
+set -e
+
+OW_VER="${OW_VER:-25.12.7}"
+OW_TARGET="${OW_TARGET:-x86/64}"
+OUT="${OUT:-release}"
+WORK="${WORK:-.build/verify}"
+
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
+cd "$ROOT"
+mkdir -p "$WORK"
+
+RFS="$WORK/rootfs"
+if [ ! -x "$RFS/usr/bin/apk" ]; then
+	echo "==> 下载 OpenWrt $OW_VER ($OW_TARGET) rootfs（约 5MB，用于取官方 apk）"
+	rm -rf "$RFS"; mkdir -p "$RFS"
+	curl -fsSL --retry 3 --retry-all-errors \
+		"https://downloads.openwrt.org/releases/$OW_VER/targets/$OW_TARGET/openwrt-$OW_VER-$OW_TARGET-rootfs.tar.gz" \
+		-o "$WORK/rootfs.tar.gz"
+	tar xzf "$WORK/rootfs.tar.gz" -C "$RFS"
+fi
+
+LOADER="$RFS/lib/ld-musl-x86_64.so.1"
+[ -x "$LOADER" ] || { echo "!! 找不到 musl loader：$LOADER" >&2; exit 1; }
+
+LIBPATH="$RFS/lib:$RFS/usr/lib"
+[ -d "$RFS/usr/lib/x86_64-linux-musl" ] && LIBPATH="$LIBPATH:$RFS/usr/lib/x86_64-linux-musl"
+
+owapk() {
+	"$LOADER" --library-path "$LIBPATH" "$RFS/usr/bin/apk" "$@"
+}
+
+echo "==> OpenWrt 官方 apk 版本："
+owapk --version
+
+TESTROOT="$WORK/testroot"
+rm -rf "$TESTROOT"
+mkdir -p "$TESTROOT/etc/apk"
+[ -f "$RFS/etc/apk/arch" ] && cp "$RFS/etc/apk/arch" "$TESTROOT/etc/apk/arch"
+
+fail=0
+for f in "$OUT"/*.apk; do
+	[ -f "$f" ] || continue
+	echo "==> 校验 $f"
+	if ! owapk --root "$TESTROOT" --allow-untrusted --no-network --force-no-chroot add "$f"; then
+		echo "!! 安装失败：$f" >&2
+		fail=1
+		continue
+	fi
+done
+
+echo "==> 已安装包列表："
+owapk --root "$TESTROOT" --no-network --force-no-chroot info || true
+
+for p in gullix-bridge luci-app-gullix; do
+	if owapk --root "$TESTROOT" --no-network --force-no-chroot info -e "$p" >/dev/null 2>&1; then
+		echo "==> $p 已装入测试 root"
+	else
+		echo "!! $p 未装入测试 root" >&2
+		fail=1
+	fi
+done
+
+[ -x "$TESTROOT/usr/bin/gullix-bridge" ] || { echo "!! 缺少 /usr/bin/gullix-bridge" >&2; fail=1; }
+[ -x "$TESTROOT/usr/bin/gullix-core" ]   || { echo "!! 缺少 /usr/bin/gullix-core" >&2; fail=1; }
+[ -f "$TESTROOT/usr/lib/lua/luci/controller/gullix.lua" ] || { echo "!! 缺少 LuCI 控制器" >&2; fail=1; }
+[ -f "$TESTROOT/etc/init.d/gullix" ]      || { echo "!! 缺少 init 脚本" >&2; fail=1; }
+
+if [ "$fail" != 0 ]; then
+	echo "!! 校验未通过" >&2
+	exit 1
+fi
+echo "==> 校验通过：OpenWrt $OW_VER 官方 apk 可正常安装本包"

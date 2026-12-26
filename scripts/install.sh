@@ -14,9 +14,9 @@
 #
 # 行为：
 #   1. 预检（OpenWrt + apk + uci）
-#   2. 架构自动映射（amd64/arm64/arm/mips）
+#   2. 架构自动映射（amd64/arm64/armv7/x86，与上游 node 包命名一致）
 #   3. 解析最新 release（跟随上游版本）
-#   4. 下载 gullix-bridge + luci-app-gullix 并 apk add
+#   4. 下载 gullix-bridge + luci-app-gullix 并 apk add --allow-untrusted
 #      （luci 包自带 .post-install：自动注册防火墙 include）
 #   5. 已装过则升级（保留 UCI 配置）；全新安装则写默认配置
 #   6. 启用自启动并启动服务
@@ -48,7 +48,7 @@ command -v wget >/dev/null 2>&1 || command -v curl >/dev/null 2>&1 \
     || fail "未找到 wget/curl —— 先安装：apk add wget"
 
 fetch() {  # fetch <url> <outfile> — 双工具 + 证书回退 + 3 次重试
-    local url="$1" out="$2" i
+    url="$1"; out="$2"; i
     for i in 1 2 3; do
         if command -v curl >/dev/null 2>&1; then
             curl -fsSL -o "$out" "$url" && return 0
@@ -64,17 +64,17 @@ fetch() {  # fetch <url> <outfile> — 双工具 + 证书回退 + 3 次重试
 }
 
 # ----------------------------------------------------------------------------
-# 2) 架构映射
+# 2) 架构映射（与上游 Gullix-node-*-linux-<arch>.tar.gz 命名保持一致）
 # ----------------------------------------------------------------------------
 ARCH=$(uname -m)
 case "$ARCH" in
     x86_64)                  APKARCH=amd64 ;;
-    aarch64|armv8l|arm64)    APKARCH=arm64 ;;
-    armv7l|armv7hl|armv6l|armv5tel|armv5tejl) APKARCH=arm ;;
-    mips|mipsel|mips64|mips64el) APKARCH=mips ;;
-    *) fail "不支持的架构：$ARCH（支持 x86_64/aarch64/armv7/mips 系列）" ;;
+    aarch64|arm64|armv8l)    APKARCH=arm64 ;;
+    armv7l|armv7hl|armv6l|armv5tel|armv5tejl) APKARCH=armv7 ;;
+    i386|i486|i586|i686)     APKARCH=x86 ;;
+    *) fail "不支持的架构：$ARCH（支持 x86_64/aarch64/armv7/i386）" ;;
 esac
-log "架构：$ARCH -> apk arch：$APKARCH"
+log "架构：$ARCH -> 包架构：$APKARCH"
 
 # ----------------------------------------------------------------------------
 # 3) 解析版本（跟随上游；VER 环境变量可覆盖）
@@ -99,24 +99,29 @@ log "版本：$TAG（包版本 $VER-1）"
 # 4) 下载并安装
 # ----------------------------------------------------------------------------
 BASE="https://github.com/$REPO/releases/download/$TAG"
+BRIDGE_APK="gullix-bridge_${VER}-1_${APKARCH}.apk"
+LUCI_APK="luci-app-gullix_${VER}-1_all.apk"
+
 log "下载安装包..."
-fetch "$BASE/gullix-bridge_${VER}-1_${APKARCH}.apk" "$TMP/bridge.apk" \
-    || fail "bridge 包下载失败：$BASE/gullix-bridge_${VER}-1_${APKARCH}.apk"
-fetch "$BASE/luci-app-gullix_${VER}-1_all.apk" "$TMP/luci.apk" \
-    || fail "luci 包下载失败：$BASE/luci-app-gullix_${VER}-1_all.apk"
+fetch "$BASE/$BRIDGE_APK" "$TMP/bridge.apk" \
+    || fail "bridge 包下载失败：$BASE/$BRIDGE_APK"
+fetch "$BASE/$LUCI_APK" "$TMP/luci.apk" \
+    || fail "luci 包下载失败：$BASE/$LUCI_APK"
+
+is_installed() {  # 兼容 apk-tools v3 的已装检测
+    apk info -e "$1" >/dev/null 2>&1
+}
 
 UPGRADE=0
-is_installed() {  # 兼容 apk-tools v2/v3 的已装检测
-    apk info -e "$1" >/dev/null 2>&1 \
-        || apk info --installed "$1" >/dev/null 2>&1
-}
 is_installed luci-app-gullix && UPGRADE=1
 
 MODE="全新安装"; [ "$UPGRADE" = 1 ] && MODE="升级"
 log "apk add（$MODE）..."
-apk add --allow-untrusted "$TMP/bridge.apk" "$TMP/luci.apk" \
-    || apk add "$TMP/bridge.apk" "$TMP/luci.apk" \
-    || fail "apk 安装失败（架构不匹配或依赖缺失）"
+# 本项目包未签名，必须 --allow-untrusted；顺带放宽 world/仓库检查以适配精简固件
+apk add --allow-untrusted --force-missing-repositories "$TMP/bridge.apk" "$TMP/luci.apk" \
+    || apk add --allow-untrusted "$TMP/bridge.apk" "$TMP/luci.apk" \
+    || apk add --allow-untrusted --force-broken-world "$TMP/bridge.apk" "$TMP/luci.apk" \
+    || fail "apk 安装失败（检查网络、剩余空间，以及 /etc/apk/arch 与包架构是否匹配）"
 
 # ----------------------------------------------------------------------------
 # 5) 配置（升级保留既有配置；全新安装写默认值）
@@ -152,15 +157,15 @@ fi
 # ----------------------------------------------------------------------------
 sleep 2
 log "---------------- 安装摘要 ----------------"
-log "bridge：$(is_installed gullix-bridge && echo 已安装 || echo 未安装)（arch=$APKARCH）"
+log "bridge：$(is_installed gullix-bridge && echo 已安装 || echo 未安装)（包架构=$APKARCH）"
 log "luci  ：$(is_installed luci-app-gullix && echo 已安装 || echo 未安装)"
 if /etc/init.d/gullix running >/dev/null 2>&1; then
     log "服务  ：运行中 ✓"
 else
-    log "服务  ：未运行 ✗ —— 排查：logread | grep gullix"
+    log "服务  ：未运行 ✗ —— 排查：logread | grep -i gullix"
 fi
 log "自启  ：$(/etc/init.d/gullix enabled >/dev/null 2>&1 && echo 已启用 ✓ || echo 未启用 ✗)"
-log "LuCI  ：系统管理页 → 服务 → Gullix（仪表盘含启动/停止/重启与自启开关）"
+log "LuCI  ：服务 → Gullix（仪表盘含启动/停止/重启与自启开关）"
 log "防火墙：由 luci 包安装脚本自动注册（卸载时自动删除）"
 log "版本  ：$VER（跟随上游 Gullix-Development-Team/Gullix）"
 log "-------------------------------------------"

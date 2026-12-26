@@ -1,0 +1,136 @@
+#!/bin/sh
+# ============================================================================
+# 构建 OpenWrt 25.12 原生 .apk 软件包（apk-tools v3 / ADB 格式，文件头 "ADBd"）
+#
+# 用法:
+#   VER=26.3 APK_BIN=/path/to/apk ./scripts/build-apk.sh
+#
+# 环境变量:
+#   VER           包版本（不含 v），默认 26.3
+#   PKG_RELEASE   包 release 号，默认 1
+#   ARCHS         架构列表（与上游 node 包命名一致），默认 "amd64 arm64 armv7 x86"
+#   UPSTREAM_TAG  上游 release tag，默认 v$VER
+#   UPSTREAM_REPO 上游仓库，默认 Gullix-Development-Team/Gullix
+#   APK_BIN       带 mkpkg 子命令的 apk 可执行文件（必填）
+#   OUT           输出目录，默认 release
+#   WORK          中间目录，默认 .build
+# ============================================================================
+set -e
+
+VER="${VER:-26.3}"
+PKG_RELEASE="${PKG_RELEASE:-1}"
+ARCHS="${ARCHS:-amd64 arm64 armv7 x86}"
+UPSTREAM_TAG="${UPSTREAM_TAG:-v$VER}"
+UPSTREAM_REPO="${UPSTREAM_REPO:-Gullix-Development-Team/Gullix}"
+OUT="${OUT:-release}"
+WORK="${WORK:-.build}"
+
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
+cd "$ROOT"
+
+[ -n "$APK_BIN" ] || { echo "!! 缺少环境变量 APK_BIN" >&2; exit 1; }
+[ -x "$APK_BIN" ] || { echo "!! APK_BIN 不可执行：$APK_BIN" >&2; exit 1; }
+
+PKGVER="$VER-$PKG_RELEASE"
+UPSTREAM_URL="https://github.com/$UPSTREAM_REPO/releases/download/$UPSTREAM_TAG"
+
+mkdir -p "$OUT" "$WORK"
+
+# ----------------------------------------------------------------------------
+# 1) 取上游核心二进制（静态 Go 链接，OpenWrt/musl 可直接运行）
+# ----------------------------------------------------------------------------
+for a in $ARCHS; do
+	core="$WORK/gullix-core-$a"
+	initbin="$WORK/gullix-init-$a"
+	if [ ! -s "$core" ] || [ ! -s "$initbin" ]; then
+		tb="$WORK/gullix-node-$a.tar.gz"
+		echo "==> 下载上游核心 Gullix-node-$VER-linux-$a.tar.gz"
+		curl -fsSL --retry 3 --retry-all-errors \
+			"$UPSTREAM_URL/Gullix-node-$VER-linux-$a.tar.gz" -o "$tb"
+		rm -rf "$WORK/node-$a"; mkdir -p "$WORK/node-$a"
+		tar xzf "$tb" -C "$WORK/node-$a"
+		src=$(find "$WORK/node-$a" -type f -name gullix-core | head -1)
+		[ -n "$src" ] || { echo "!! 上游包里没有 gullix-core：$tb" >&2; exit 1; }
+		cp "$src" "$core"
+		chmod +x "$core"
+		src=$(find "$WORK/node-$a" -type f -name gullix-init | head -1)
+		if [ -n "$src" ]; then
+			cp "$src" "$initbin"
+			chmod +x "$initbin"
+		fi
+	fi
+done
+
+# ----------------------------------------------------------------------------
+# 2) bridge 包（每个架构一份；arch 统一写 noarch，保证任意 OpenWrt 设备都能装）
+# ----------------------------------------------------------------------------
+for a in $ARCHS; do
+	br="$ROOT/bin/gullix-bridge-$a"
+	[ -s "$br" ] || { echo "!! 缺少 bridge 二进制：$br" >&2; exit 1; }
+
+	d="$WORK/stage-bridge-$a"
+	rm -rf "$d"
+	mkdir -p "$d/usr/bin" "$d/etc/init.d" "$d/etc/config"
+	install -m 0755 "$br" "$d/usr/bin/gullix-bridge"
+	install -m 0755 "$WORK/gullix-core-$a" "$d/usr/bin/gullix-core"
+	[ -s "$WORK/gullix-init-$a" ] && install -m 0755 "$WORK/gullix-init-$a" "$d/usr/bin/gullix-init"
+	install -m 0755 "$ROOT/files/etc/init.d/gullix" "$d/etc/init.d/gullix"
+	install -m 0644 "$ROOT/files/etc/config/gullix" "$d/etc/config/gullix"
+
+	out="$OUT/gullix-bridge_${PKGVER}_${a}.apk"
+	rm -f "$out"
+	"$APK_BIN" mkpkg -F "$d" -o "$out" \
+		-I name:gullix-bridge \
+		-I "version:$PKGVER" \
+		-I arch:noarch \
+		-I "description:Gullix network core + HTTP/gRPC bridge for LuCI ($a)" \
+		-I license:AGPL-3.0-only \
+		-I maintainer:rugayen \
+		-I "url:https://github.com/$UPSTREAM_REPO" \
+		-I origin:gullix-openwrt
+	echo "==> $out ($(wc -c <"$out") 字节)"
+done
+
+# ----------------------------------------------------------------------------
+# 3) LuCI 包（纯 Lua/HTML，noarch）
+# ----------------------------------------------------------------------------
+d="$WORK/stage-luci"
+rm -rf "$d"
+mkdir -p "$d/usr/lib/lua/luci/controller" \
+         "$d/usr/lib/lua/luci/model/cbi/gullix" \
+         "$d/usr/lib/lua/luci/view/gullix" \
+         "$d/usr/share/luci/menu.d" \
+         "$d/usr/share/gullix" \
+         "$d/etc/firewall.d"
+
+install -m 0644 "$ROOT/luci-app-gullix/luasrc/controller/gullix.lua" \
+	"$d/usr/lib/lua/luci/controller/gullix.lua"
+install -m 0644 "$ROOT/luci-app-gullix/luasrc/model/cbi/gullix/settings.lua" \
+	"$d/usr/lib/lua/luci/model/cbi/gullix/settings.lua"
+for v in status devices services; do
+	install -m 0644 "$ROOT/luci-app-gullix/luasrc/view/gullix/$v.htm" \
+		"$d/usr/lib/lua/luci/view/gullix/$v.htm"
+done
+install -m 0644 "$ROOT/luci-app-gullix/root/usr/share/luci/menu.d/gullix.json" \
+	"$d/usr/share/luci/menu.d/gullix.json"
+install -m 0644 "$ROOT/files/etc/firewall.d/gullix.include" \
+	"$d/etc/firewall.d/gullix.include"
+install -m 0755 "$ROOT/files/usr/share/gullix/post-install" "$d/usr/share/gullix/post-install"
+install -m 0755 "$ROOT/files/usr/share/gullix/pre-deinstall" "$d/usr/share/gullix/pre-deinstall"
+
+out="$OUT/luci-app-gullix_${PKGVER}_all.apk"
+rm -f "$out"
+"$APK_BIN" mkpkg -F "$d" -o "$out" \
+	-I name:luci-app-gullix \
+	-I "version:$PKGVER" \
+	-I arch:noarch \
+	-I "description:LuCI web interface for Gullix (service control + autostart + firewall)" \
+	-I license:AGPL-3.0-only \
+	-I maintainer:rugayen \
+	-I "url:https://github.com/$UPSTREAM_REPO" \
+	-I origin:gullix-openwrt \
+	-s post-install:"$ROOT/files/usr/share/gullix/post-install" \
+	-s pre-deinstall:"$ROOT/files/usr/share/gullix/pre-deinstall"
+echo "==> $out ($(wc -c <"$out") 字节)"
+
+echo "==> 全部包生成完毕：$OUT"

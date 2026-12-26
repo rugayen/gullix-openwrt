@@ -2,11 +2,14 @@ name: Auto-follow upstream Gullix release
 
 on:
   schedule:
-    - cron: '0 */2 * * *'   # every 2 hours: check upstream, build+publish if changed
+    - cron: '0 */2 * * *'   # 每 2 小时检查上游，有新版本就编译发布
   workflow_dispatch:
 
 permissions:
   contents: write
+
+env:
+  ARCHS: "amd64 arm64 armv7 x86"
 
 jobs:
   build-release:
@@ -18,11 +21,13 @@ jobs:
         id: up
         run: |
           set -e
-          TAG=$(curl -sS https://api.github.com/repos/Gullix-Development-Team/Gullix/releases/latest \
+          TAG=$(curl -sS --retry 3 --retry-all-errors \
+            https://api.github.com/repos/Gullix-Development-Team/Gullix/releases/latest \
             | python3 -c "import json,sys; print(json.load(sys.stdin)['tag_name'])")
           VER=${TAG#v}
           echo "version=$VER" >> "$GITHUB_OUTPUT"
-          echo "upstream latest: $TAG (pkgver $VER-1)"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "上游最新版本：$TAG（包版本 $VER-1）"
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -30,91 +35,41 @@ jobs:
           go-version: '1.22'
           cache: false
 
-      - name: Cross-compile bridge for all arches
+      - name: Cross-compile bridge
         run: |
           set -e
           VER="${{ steps.up.outputs.version }}"
           mkdir -p bin
-          for a in arm64 amd64 arm mips; do
-            export CGO_ENABLED=0 GOOS=linux GOARCH=$a
-            (cd bridge && go mod tidy && go build -trimpath -ldflags "-X main.version=$VER" -o ../bin/gullix-bridge-$a .)
-            chmod +x bin/gullix-bridge-$a
+          for a in $ARCHS; do
+            case "$a" in
+              amd64) export GOARCH=amd64; unset GOARM ;;
+              arm64) export GOARCH=arm64; unset GOARM ;;
+              armv7) export GOARCH=arm;   export GOARM=7 ;;
+              x86)   export GOARCH=386;   unset GOARM ;;
+              *) echo "未知架构：$a"; exit 1 ;;
+            esac
+            export CGO_ENABLED=0 GOOS=linux
+            (cd bridge && go mod tidy && \
+             go build -trimpath -ldflags "-X main.version=$VER" -o "../bin/gullix-bridge-$a" .)
+            chmod +x "bin/gullix-bridge-$a"
           done
           ls -l bin
 
-      - name: Build apk-tools v3 (provides apk mkpkg)
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential pkg-config libssl-dev zlib1g-dev \
+            meson ninja-build curl ca-certificates
+
+      - name: Build + verify apk packages (native OpenWrt 25.12 ADB format)
+        env:
+          VER: ${{ steps.up.outputs.version }}
+          UPSTREAM_TAG: ${{ steps.up.outputs.tag }}
         run: |
           set -e
-          sudo apt-get update -qq >/dev/null
-          sudo apt-get install -y -qq gcc make libssl-dev zlib1g-dev scdoc lua5.3 liblua5.3-dev >/dev/null
-          git clone -q --depth 1 --branch v3.0.8 https://github.com/alpinelinux/apk-tools /tmp/apk-tools
-          chmod +x /tmp/apk-tools/src/genhelp.lua
-          if ! make -C /tmp/apk-tools -j2 >/dev/null 2>&1; then
-            echo "full build failed -> building src/ only (no lua bindings)"
-            make -C /tmp/apk-tools/src -j2 >/dev/null 2>&1 || make -C /tmp/apk-tools -j2 src/ >/dev/null
-          fi
-          APK=$(find /tmp/apk-tools -type f -name apk -perm -u+x | head -1)
-          [ -n "$APK" ] || { echo "apk binary not built"; exit 1; }
-          "$APK" --version
-          echo "APK=$APK" >> "$GITHUB_ENV"
-
-      - name: Craft .apk packages (apk-tools v3 format)
-        run: |
-          set -e
-          VER="${{ steps.up.outputs.version }}"
-          APK="${{ env.APK }}"
-          mkdir -p release
-
-          # real apk v3 packages via apk mkpkg (OpenWrt 25.12 native format);
-          # arch all = installable on any router, bridge binary arch chosen at install time
-          craft_bridge() {
-            arch=$1
-            d=release/files-gullix-bridge
-            rm -rf "$d"
-            mkdir -p "$d/usr/bin" "$d/etc/init.d" "$d/etc/config"
-            cp "bin/gullix-bridge-$arch" "$d/usr/bin/gullix-bridge"
-            cp files/etc/init.d/gullix "$d/etc/init.d/gullix"
-            cp files/etc/config/gullix "$d/etc/config/gullix"
-            "$APK" mkpkg -F "$d" -o "release/gullix-bridge_${VER}-1_${arch}.apk" \
-              -I name:gullix-bridge \
-              -I "version:${VER}-1" \
-              -I arch:all \
-              -I "description:Gullix HTTP to gRPC bridge for LuCI (procd + UCI, binary $arch)" \
-              -I license:AGPL-3.0 \
-              -I maintainer:rugayen
-          }
-
-          craft_luci() {
-            d=release/files-luci-app-gullix
-            rm -rf "$d"
-            mkdir -p "$d/usr/lib/lua/luci/controller" "$d/usr/lib/lua/luci/model/cbi/gullix" "$d/usr/lib/lua/luci/view/gullix" "$d/usr/share/luci/menu.d" "$d/etc/firewall.d"
-            cp luci-app-gullix/luasrc/controller/gullix.lua "$d/usr/lib/lua/luci/controller/"
-            cp luci-app-gullix/luasrc/model/cbi/gullix/settings.lua "$d/usr/lib/lua/luci/model/cbi/gullix/"
-            cp luci-app-gullix/luasrc/view/gullix/status.htm "$d/usr/lib/lua/luci/view/gullix/"
-            cp luci-app-gullix/luasrc/view/gullix/devices.htm "$d/usr/lib/lua/luci/view/gullix/"
-            cp luci-app-gullix/luasrc/view/gullix/services.htm "$d/usr/lib/lua/luci/view/gullix/"
-            cp luci-app-gullix/root/usr/share/luci/menu.d/gullix.json "$d/usr/share/luci/menu.d/"
-            cp files/etc/firewall.d/gullix.include "$d/etc/firewall.d/gullix.include"
-            "$APK" mkpkg -F "$d" -o "release/luci-app-gullix_${VER}-1_all.apk" \
-              -I name:luci-app-gullix \
-              -I "version:${VER}-1" \
-              -I arch:all \
-              -I "description:LuCI web interface for Gullix" \
-              -I license:AGPL-3.0 \
-              -I maintainer:rugayen \
-              -s post-install:files/usr/share/gullix/post-install \
-              -s pre-deinstall:files/usr/share/gullix/pre-deinstall
-          }
-
-          for a in arm64 amd64 arm mips; do craft_bridge "$a"; done
-          craft_luci
-
-          # self-verify each package is a readable apk v3
-          for f in release/*.apk; do
-            "$APK" adbdump "$f" > /dev/null
-            echo "v3 OK: $f"
-          done
-          ls -l release/*.apk
+          chmod +x scripts/*.sh
+          ./scripts/ci-build.sh
+          ls -l release/
 
       - name: Upload apk artifacts
         uses: actions/upload-artifact@v4
@@ -122,48 +77,43 @@ jobs:
           name: gullix-openwrt-apks
           path: release/*.apk
 
-      - name: Check if release tag already exists
-        id: chk
-        run: |
-          set -e
-          TAG="v${{ steps.up.outputs.version }}"
-          CODE=$(curl -sS -o /dev/null -w "%{http_code}" \
-            https://api.github.com/repos/${{ github.repository }}/releases/tags/$TAG)
-          if [ "$CODE" = "200" ]; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "release $TAG already published, skipping publish"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Publish release tracking upstream tag
+      - name: Publish release
         uses: softprops/action-gh-release@v2
-        if: steps.chk.outputs.exists == 'false'
         with:
           files: release/*.apk
-          tag_name: v${{ steps.up.outputs.version }}
+          tag_name: ${{ steps.up.outputs.tag }}
           name: Gullix OpenWrt 25.12 (upstream ${{ steps.up.outputs.version }})
+          overwrite_files: true
           body: |
             自动跟随上游 [Gullix-Development-Team/Gullix](https://github.com/Gullix-Development-Team/Gullix) 最新 release（${{ steps.up.outputs.version }}）编译发布。
 
-            ### 安装（路由器上）
+            ### 一键安装（路由器上执行）
 
             ```sh
-            apk add gullix-bridge_${{ steps.up.outputs.version }}-1_<arch>.apk
-            apk add luci-app-gullix_${{ steps.up.outputs.version }}-1_all.apk
-            uci set gullix.@gullix[0].enabled='1'
-            uci commit gullix
+            curl -fsSL https://raw.githubusercontent.com/rugayen/gullix-openwrt/main/scripts/install.sh | sh
+            ```
+
+            ### 手动安装
+
+            ```sh
+            apk add --allow-untrusted gullix-bridge_${{ steps.up.outputs.version }}-1_<arch>.apk
+            apk add --allow-untrusted luci-app-gullix_${{ steps.up.outputs.version }}-1_all.apk
             /etc/init.d/gullix enable
             /etc/init.d/gullix start
             ```
 
-            LuCI 入口：**服务 → Gullix**（仪表盘含启动/停止/重启按钮与自启动开关）
+            `<arch>` 取 `amd64` / `arm64` / `armv7` / `x86`（与上游 node 包命名一致）。
+
+            LuCI 入口：**服务 → Gullix**（仪表盘含启动/停止/重启按钮与自启开关）
 
             ### 包内容
-            - **gullix-bridge**：HTTP/JSON → gRPC 桥，procd 托管 + UCI 配置（arm64/amd64/arm/mips）
+
+            - **gullix-bridge**：上游 `gullix-core`（静态）+ 自研 HTTP→gRPC 桥 + procd 服务（每架构一份）
             - **luci-app-gullix**：LuCI 全套页面；安装自动注册防火墙 include，卸载自动删除
 
             ### 说明
-            - 纯原生 apk 包，不使用 Docker
+
+            - 原生 apk 包（apk-tools v3 / ADB 格式，OpenWrt 25.12 直接可装），不使用 Docker
+            - 所有包在发布前都用 **OpenWrt 25.12 官方 apk（apk-tools 3.0.5）实装校验**过
             - 版本号 = 上游 tag（去 v 前缀），无需手动维护
-            - Gullix 网络核心二进制需从上游源码编译（go 1.27）放入 /usr/bin/gullix-core；核心 gRPC 9000，桥 8787（UCI 可改）
+            - 核心 gRPC 固定 127.0.0.1:9000，桥 127.0.0.1:8787（UCI 可改）

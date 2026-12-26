@@ -3,6 +3,8 @@ bin/
 *.apk
 *.ipk
 gullix-src/
+.build/
+release/
 # go
 bridge/pb/*.pb.go
 # OS
