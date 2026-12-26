@@ -21,13 +21,28 @@ jobs:
         id: up
         run: |
           set -e
-          TAG=$(curl -sS --retry 3 --retry-all-errors \
-            https://api.github.com/repos/Gullix-Development-Team/Gullix/releases/latest \
-            | python3 -c "import json,sys; print(json.load(sys.stdin)['tag_name'])")
+          UPSTREAM_REPO="Gullix-Development-Team/Gullix"
+          TAG=""
+          # 1) 官方 API：CI 出口 IP 常常撞上匿名速率限制（返回体没有 tag_name），重试几次
+          for i in 1 2 3; do
+            TAG=$(curl -sS --retry 3 --retry-all-errors \
+              "https://api.github.com/repos/$UPSTREAM_REPO/releases/latest" 2>/dev/null \
+              | grep -o '"tag_name": *"[^"]*"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/' || true)
+            [ -n "$TAG" ] && break
+            echo "::notice::上游 API 第 $i 次没取到 tag，改用重定向兜底"
+            sleep 5
+          done
+          # 2) 兜底：跟 releases/latest 的 302，从最终 URL 里取 tag（不走 API，无速率限制）
+          if [ -z "$TAG" ]; then
+            TAG=$(curl -fsSL -o /dev/null -w '%{url_effective}' \
+              "https://github.com/$UPSTREAM_REPO/releases/latest" \
+              | sed -n 's#.*/releases/tag/##p' || true)
+          fi
+          [ -n "$TAG" ] || { echo "!! 无法解析上游版本号" >&2; exit 1; }
           VER=${TAG#v}
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "上游最新版本：$TAG（包版本 $VER-1）"
+          echo "上游最新版本：$TAG（包版本 $VER-r1）"
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -87,7 +102,10 @@ jobs:
             -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" -H "Accept: application/vnd.github+json")
           echo "$REL" | python3 -c "
           import json,sys
-          d=json.load(sys.stdin)
+          try:
+              d=json.load(sys.stdin)
+          except Exception:
+              raise SystemExit(0)
           for a in d.get('assets',[]):
               print(a['id'], a['name'])
           " | while read -r id name; do
