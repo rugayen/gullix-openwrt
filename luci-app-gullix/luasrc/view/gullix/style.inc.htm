@@ -408,29 +408,54 @@
 	.gx-srow .act, .gx-srow2 .ctl { margin-left: 0; width: 100%; }
 	.gx-search { max-width: none; }
 }
+</style>
 
-/* --- 深色模式（跟随系统） --------------------------------------------- */
-@media (prefers-color-scheme: dark) {
-	.gx-wrap { color: #E7EDF8; }
-	.gx-title, .gx-card > .gx-sect, .gx-core-h1, .gx-core-node,
-	.gx-metric-v, .gx-dname, .gx-sname, .gx-stitle,
-	.gx-dcard .nm, .gx-stat .sv, .gx-empty .et { color: #E7EDF8; }
-	.gx-card, .gx-dcard { background: #20262F; border-color: #2C3542; box-shadow: none; }
-	.gx-core { background: linear-gradient(135deg, #202F4A 0%, #1E2635 100%); border-color: #2D405E; }
-	.gx-core-bot { border-top-color: #2D405E; }
-	.gx-sub, .gx-foot, .gx-sdesc, .gx-empty .ed, .gx-dmeta, .gx-smeta { color: #94A0B3; }
-	.gx-nav { background: #20262F; border-color: #2C3542; }
-	.gx-nav a { color: #A9B9D2; }
-	.gx-nav a.on { background: rgba(55, 120, 238, .18); color: #7FA8F5; }
-	.gx-nav .badge { background: #30394A; color: #A9B9D2; }
-	.gx-btn { background: #262E39; border-color: #333D4C; color: #C7D2E2; }
-	.gx-dico, .gx-sico2 { background: #293342; }
-	.gx-chip { background: #262E39; border-color: #333D4C; color: #A9B9D2; }
-	.gx-search { background: #262E39; border-color: #333D4C; }
-	.gx-search input { color: #E7EDF8; }
-	.gx-field input, .gx-field select { background: #262E39; border-color: #333D4C; color: #E7EDF8; }
-	.gx-stat { background: #20262F; }
-	.gx-drow, .gx-srow, .gx-srow2 { border-bottom-color: #2C3542; }
-	.gx-dcard .ft { border-top-color: #2C3542; }
-}
+<%# --- 深色模式：跟随 maofan 主题的 data-darkmode（右上角按钮 / 系统偏好） --- -%>
+<style>
+html[data-darkmode="true"] .gx-wrap { color: #E7EDF8; }
+html[data-darkmode="true"] .gx-title,
+html[data-darkmode="true"] .gx-card > .gx-sect,
+html[data-darkmode="true"] .gx-core-h1,
+html[data-darkmode="true"] .gx-core-node,
+html[data-darkmode="true"] .gx-metric-v,
+html[data-darkmode="true"] .gx-dname,
+html[data-darkmode="true"] .gx-sname,
+html[data-darkmode="true"] .gx-stitle,
+html[data-darkmode="true"] .gx-dcard .nm,
+html[data-darkmode="true"] .gx-stat .sv,
+html[data-darkmode="true"] .gx-empty .et { color: #E7EDF8; }
+html[data-darkmode="true"] .gx-card,
+html[data-darkmode="true"] .gx-dcard { background: #20262F; border-color: #2C3542; box-shadow: none; }
+html[data-darkmode="true"] .gx-core { background: linear-gradient(135deg, #202F4A 0%, #1E2635 100%); border-color: #2D405E; }
+html[data-darkmode="true"] .gx-core-bot { border-top-color: #2D405E; }
+html[data-darkmode="true"] .gx-sub,
+html[data-darkmode="true"] .gx-foot,
+html[data-darkmode="true"] .gx-sdesc,
+html[data-darkmode="true"] .gx-empty .ed,
+html[data-darkmode="true"] .gx-dmeta,
+html[data-darkmode="true"] .gx-smeta { color: #94A0B3; }
+html[data-darkmode="true"] .gx-nav { background: #20262F; border-color: #2C3542; }
+html[data-darkmode="true"] .gx-nav a { color: #A9B9D2; }
+html[data-darkmode="true"] .gx-nav a.on { background: rgba(55, 120, 238, .18); color: #7FA8F5; }
+html[data-darkmode="true"] .gx-nav .badge { background: #30394A; color: #A9B9D2; }
+html[data-darkmode="true"] .gx-btn { background: #262E39; border-color: #333D4C; color: #C7D2E2; }
+html[data-darkmode="true"] .gx-btn:hover { border-color: #7FA8F5; color: #7FA8F5; }
+html[data-darkmode="true"] .gx-btn.primary { background: #3778EE; border-color: #3778EE; color: #fff; }
+html[data-darkmode="true"] .gx-dico,
+html[data-darkmode="true"] .gx-sico2 { background: #293342; }
+html[data-darkmode="true"] .gx-chip { background: #262E39; border-color: #333D4C; color: #A9B9D2; }
+html[data-darkmode="true"] .gx-chip.on { background: rgba(55, 120, 238, .18); border-color: #3A5A96; color: #7FA8F5; }
+html[data-darkmode="true"] .gx-search { background: #262E39; border-color: #333D4C; }
+html[data-darkmode="true"] .gx-search input { color: #E7EDF8; }
+html[data-darkmode="true"] .gx-field input,
+html[data-darkmode="true"] .gx-field select { background: #262E39; border-color: #333D4C; color: #E7EDF8; }
+html[data-darkmode="true"] .gx-field label { color: #A9B9D2; }
+html[data-darkmode="true"] .gx-stat { background: #20262F; }
+html[data-darkmode="true"] .gx-drow,
+html[data-darkmode="true"] .gx-srow,
+html[data-darkmode="true"] .gx-srow2 { border-bottom-color: #2C3542; }
+html[data-darkmode="true"] .gx-dcard .ft { border-top-color: #2C3542; }
+html[data-darkmode="true"] .gx-dcard .ad { color: #94A0B3; }
+html[data-darkmode="true"] .gx-dcard:hover { border-color: #3A5A96; }
+html[data-darkmode="true"] .gx-btn.wide { background: #262E39; }
 </style>
