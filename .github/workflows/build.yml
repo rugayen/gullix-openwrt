@@ -87,11 +87,31 @@ jobs:
           sudo apt-get install -y -qq build-essential pkg-config libssl-dev zlib1g-dev \
             meson ninja-build curl ca-certificates
 
+      - name: Resolve previous package revision
+        id: prev
+        run: |
+          set -e
+          # 上一次发布的修订号：用于保证新修订号只增不减（否则 apk 会提示 Downgrading）
+          PREV=0
+          REL=$(curl -sS --retry 3 --retry-all-errors \
+            "https://api.github.com/repos/${{ github.repository }}/releases/tags/${{ steps.up.outputs.tag }}" \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" || true)
+          N=$(printf '%s' "$REL" \
+            | grep -o 'gullix-bridge_[0-9][0-9.]*-r[0-9][0-9]*_' \
+            | grep -o 'r[0-9][0-9]*' | tr -d 'r' | sort -n | tail -1)
+          if [ -n "$N" ]; then
+            PREV="$N"
+            echo "prev=$PREV" >> "$GITHUB_OUTPUT"
+          fi
+          echo "上次发布的修订号：r$PREV"
+
       - name: Build + verify apk packages (native OpenWrt 25.12 ADB format)
         id: build
         env:
           VER: ${{ steps.up.outputs.version }}
           UPSTREAM_TAG: ${{ steps.up.outputs.tag }}
+          PREV_PKGREL: ${{ steps.prev.outputs.prev }}
         run: |
           set -e
           chmod +x scripts/*.sh
@@ -162,6 +182,7 @@ jobs:
             `<arch>` 取 `amd64` / `arm64` / `armv7` / `x86`（与上游 node 包命名一致）。
             包修订号 `rN` 按包内容哈希自动派生：内容不变则修订号不变，内容变了才会变
             （这样 apk 才会把它当升级，正常执行包内的防火墙安装/卸载脚本）。
+            修订号只增不减，安装时不会被显示成 `Downgrading`。
 
             LuCI 入口：**服务 → Gullix**（仪表盘含启动/停止/重启按钮与自启开关）
 

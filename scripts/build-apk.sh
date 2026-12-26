@@ -58,9 +58,16 @@ cd "$ROOT"
 # 包修订号：按内容哈希派生（内容不变则修订号不变；内容变了 apk 才会当升级跑安装脚本）
 if [ -z "$PKG_RELEASE" ]; then
 	HASH=$(calc_release)
-	# 4 位十六进制 -> 1..99 的十进制修订号
-	PKG_RELEASE=$(( 0x$(printf '%s' "$HASH" | cut -c1-4) % 99 + 1 ))
-	echo "==> 内容哈希 $HASH -> 包修订号 r$PKG_RELEASE"
+	# 4 位十六进制 -> 1..999 的十进制修订号
+	PKG_RELEASE=$(( 0x$(printf '%s' "$HASH" | cut -c1-4) % 999 + 1 ))
+	# 若上一次发布的修订号更大，取「上次 + 1」，保证修订号只增不减。
+	# 否则内容更新后修订号反而变小，apk 会提示 Downgrading，容易被误认为装错包。
+	if [ -n "${PREV_PKGREL:-}" ] && [ "${PREV_PKGREL}" -gt "${PKG_RELEASE}" ] 2>/dev/null; then
+		PKG_RELEASE=$(( PREV_PKGREL + 1 ))
+		echo "==> 内容哈希 $HASH -> 包修订号 r$PKG_RELEASE（上次 r$PREV_PKGREL，只增不减）"
+	else
+		echo "==> 内容哈希 $HASH -> 包修订号 r$PKG_RELEASE"
+	fi
 fi
 
 [ -n "$APK_BIN" ] || { echo "!! 缺少环境变量 APK_BIN" >&2; exit 1; }
