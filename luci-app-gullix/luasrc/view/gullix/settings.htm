@@ -21,6 +21,90 @@
 		</div>
 	<% end %>
 
+	<%# ---- 上一次操作的结果 ---- %>
+	<% if msg_kind == "ok" then %>
+		<div class="gx-info ok">
+			<svg><use href="#gx-i-shield"></use></svg>
+			<div><%= pcdata(msg_text or "") %></div>
+		</div>
+	<% elseif msg_kind == "error" then %>
+		<div class="gx-info bad">
+			<svg><use href="#gx-i-info"></use></svg>
+			<div><%= pcdata(msg_text or "") %></div>
+		</div>
+	<% end %>
+
+	<%# ---- 账号与专属 Key ---- %>
+	<div class="gx-card">
+		<div class="gx-sect">
+			<span>账号与专属 Key</span>
+			<% if account and account.activated then %>
+				<span class="gx-pill ok"><i></i>已激活</span>
+			<% else %>
+				<span class="gx-pill warn"><i></i>未激活</span>
+			<% end %>
+		</div>
+
+		<% if account and account.activated then %>
+			<div class="gx-srow2">
+				<div class="gx-sico2"><svg><use href="#gx-i-key"></use></svg></div>
+				<div style="flex:1;min-width:0">
+					<div class="gx-stitle"><%= pcdata(account.username or "已绑定") %></div>
+					<div class="gx-sdesc">
+						<% if account.name and account.name ~= "" then %>
+							设备名称 <%= pcdata(account.name) %> ·
+						<% end %>
+						激活时间 <%= pcdata(account.activated_at ~= "" and account.activated_at or "—") %>
+					</div>
+				</div>
+				<div class="ctl">
+					<form method="post" action="<%= url(base .. "/account/verify") %>" style="display:inline">
+						<input type="hidden" name="token" value="<%= token %>" />
+						<button class="gx-btn sm" type="submit">验证绑定</button>
+					</form>
+				</div>
+			</div>
+
+			<div class="gx-srow2">
+				<div class="gx-sico2"><svg><use href="#gx-i-link"></use></svg></div>
+				<div style="flex:1;min-width:0">
+					<div class="gx-stitle">同账号设备</div>
+					<div class="gx-sdesc">同一账号下的其他设备会自动出现在「设备」页，无需手动添加白名单</div>
+				</div>
+				<div class="ctl">
+					<span class="gx-pill blue"><i></i>自动互信</span>
+				</div>
+			</div>
+		<% else %>
+			<div class="gx-srow2">
+				<div class="gx-sico2"><svg><use href="#gx-i-link"></use></svg></div>
+				<div style="flex:1;min-width:0">
+					<div class="gx-stitle">官网账号与激活</div>
+					<div class="gx-sdesc">在 2t2t.top 控制台获取 GX1- 专属 Key，用于绑定账号与自动寻址</div>
+				</div>
+				<div class="ctl">
+					<a class="gx-btn sm" href="<%= pcdata(portal_url) %>" target="_blank" rel="noopener">打开官网 ↗</a>
+				</div>
+			</div>
+		<% end %>
+
+		<%# ---- 导入专属 Key ---- %>
+		<form method="post" action="<%= url(base .. "/account/activate") %>">
+			<input type="hidden" name="token" value="<%= token %>" />
+			<div class="gx-field" style="margin-top:16px">
+				<label for="gx-activation-key"><%= (account and account.activated) and "重新导入专属 Key" or "导入专属 Key" %></label>
+				<input type="text" id="gx-activation-key" name="key" autocomplete="off" spellcheck="false"
+					placeholder="GX1-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+					style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px" />
+				<div class="hint">以 GX1- 开头、共 68 位的激活 Key。导入后本机与账号绑定，同账号设备可自动互信。</div>
+			</div>
+			<div class="gx-btnrow" style="margin-top:14px">
+				<button class="gx-btn primary" type="submit"><svg><use href="#gx-i-key"></use></svg>导入并激活</button>
+				<a class="gx-btn" href="<%= pcdata(portal_url) %>" target="_blank" rel="noopener">前往控制台获取</a>
+			</div>
+		</form>
+	</div>
+
 	<%# ---- 这台设备 ---- %>
 	<div class="gx-card">
 		<div class="gx-sect">这台设备</div>
@@ -57,17 +141,6 @@
 			</div>
 			<div class="ctl">
 				<span class="gx-pill off"><i></i>存放 core.ini、控制证书与日志</span>
-			</div>
-		</div>
-
-		<div class="gx-srow2">
-			<div class="gx-sico2"><svg><use href="#gx-i-link"></use></svg></div>
-			<div style="flex:1;min-width:0">
-				<div class="gx-stitle">官网账号与激活</div>
-				<div class="gx-sdesc">在 2t2t.top 控制台获取 Key，用于绑定账号与自动寻址</div>
-			</div>
-			<div class="ctl">
-				<a class="gx-btn sm" href="<%= pcdata(portal_url) %>" target="_blank" rel="noopener">打开官网 ↗</a>
 			</div>
 		</div>
 	</div>
@@ -193,7 +266,7 @@
 				<div class="gx-field">
 					<label for="gx-data-dir">数据目录</label>
 					<input type="text" id="gx-data-dir" name="data_dir" value="<%= pcdata(data_dir) %>" />
-					<div class="hint">存放 core.ini、控制证书与日志</div>
+					<div class="hint">存放 core.ini、控制证书、账号凭据与日志。需在持久化分区上（推荐 /etc/gullix），<% if (data_dir or ""):match("^/var/") then %>当前路径位于 /var（内存盘），路由器重启后会丢失账号绑定。<% end %></div>
 				</div>
 				<div class="gx-field">
 					<label for="gx-log-level">日志级别</label>

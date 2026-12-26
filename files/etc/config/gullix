@@ -4,7 +4,9 @@ config gullix 'gullix'
 	option core_port '9000'
 	option bridge_port '8787'
 	option listen_port '5502'
-	option data_dir '/var/lib/gullix'
+	# 节点身份与账号凭据所在目录。
+	# 必须放在持久化分区：OpenWrt 的 /var 是 tmpfs 内存盘，重启即清空。
+	option data_dir '/etc/gullix'
 	option portal_url 'https://2t2t.top'
 	option log_level 'info'
 	option node_name 'openwrt'

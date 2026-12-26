@@ -51,6 +51,7 @@ var (
 	dataDir  = flag.String("data-dir", "/var/lib/gullix", "core data dir")
 	coreAddr = flag.String("core-addr", "", "core gRPC address (default: read from core.ini)")
 	timeout  = flag.Duration("timeout", 3*time.Second, "gRPC call timeout")
+	portal   = flag.String("portal", defaultPortal, "account portal base URL (activation key import)")
 )
 
 // ---------------------------------------------------------------------------
@@ -284,6 +285,7 @@ type configResponse struct {
 
 type server struct {
 	client *coreClient
+	portal string
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -480,6 +482,7 @@ func main() {
 
 	srv := &server{
 		client: &coreClient{dir: *dataDir},
+		portal: strings.TrimRight(*portal, "/"),
 	}
 	defer srv.client.close()
 
@@ -489,6 +492,11 @@ func main() {
 	mux.HandleFunc("/api/services", srv.handleServices)
 	mux.HandleFunc("/api/config", srv.handleConfig)
 	mux.HandleFunc("/api/version", srv.handleVersion)
+
+	// 账号激活（导入官网控制台的 GX1- 激活 Key）
+	mux.HandleFunc("/api/account", srv.handleAccountStatus)
+	mux.HandleFunc("/api/account/activate", srv.handleAccountActivate)
+	mux.HandleFunc("/api/account/verify", srv.handleAccountVerify)
 
 	log.Printf("gullix-bridge %s listening on %s (data-dir %s)", version, *listen, *dataDir)
 	if err := http.ListenAndServe(*listen, mux); err != nil {

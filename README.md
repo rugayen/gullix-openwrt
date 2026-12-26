@@ -17,6 +17,7 @@ gullix-openwrt/
 │   │   └── nav.inc.htm                     # 共享顶部子导航
 ├── bridge/                   # HTTP→gRPC bridge（Go），LuCI 经它访问核心
 │   ├── main.go               # TLS + x-gullix-key 鉴权的真实 gRPC 客户端
+│   ├── account.go            # 官网账号激活：challenge → 签名 → activate → 写凭据
 │   ├── pb/                   # 上游生成好的 protobuf 绑定（JettyNat.CoreEngine）
 │   └── proto/core_api.proto  # 上游 proto 原文
 ├── scripts/
@@ -39,7 +40,7 @@ gullix-openwrt/
 | **总览** | Overview | 渐变「核心卡片」（运行状态 / 节点名 / 节点标识 / 核心版本 / 启停）、网络概况（在线设备 / 活跃服务 / 连接数 / 转发数 / 网络诊断）、我的设备、快捷访问、服务控制、防火墙与安全 |
 | **设备** | Devices | 「通过公钥连接设备」说明面板、全部/在线/离线筛选 + 关键字搜索、设备卡片（名称 / 地址 / 信任状态 / 延迟 / 转发数 / 公钥） |
 | **服务** | Services | 「我正在访问 N」/「我发布的服务 N」两栏、访问中的服务与本机发布的服务列表、协议 / 本机地址 / 对端信息 |
-| **设置** | Settings | 这台设备（公钥复制 / 节点名 / 数据目录 / 官网）、核心与信任（本地核心状态 / 重启核心 / 网络诊断 / 防火墙开关）、运行方式（开机自启开关 / IPv6 说明）、核心参数（节点名 / 端口 / 数据目录 / 日志级别 / 官网） |
+| **设置** | Settings | **账号与专属 Key**（导入官网 GX1- 激活 Key / 验证绑定）、这台设备（公钥复制 / 节点名 / 数据目录 / 官网）、核心与信任（本地核心状态 / 重启核心 / 网络诊断 / 防火墙开关）、运行方式（开机自启开关 / IPv6 说明）、核心参数（节点名 / 端口 / 数据目录 / 日志级别 / 官网） |
 
 其它交互：
 
@@ -51,6 +52,41 @@ gullix-openwrt/
 视觉规范取自官方客户端：主色 `#3778EE`、强调绿 `#23A77C`、正文 `#202B42`、次要 `#8995AA`，
 卡片圆角 18px、指标字号 30px、状态胶囊 7px 圆角；并提供跟随 LuCI 主题切换的深色模式
 （依据主题写在 `<html data-darkmode>` 上的属性，右上角主题按钮或系统偏好切到深色时自动生效）。
+
+## 导入官网专属激活 Key（GX1-）
+
+Gullix 官网签发的**专属激活 Key**（形如 `GX1-` + 64 位十六进制，共 68 个字符）用来把这台路由器
+绑定到你的 Gullix 账号，绑定后**同一账号下的设备会自动互信**（无需再逐台抄公钥）。
+
+LuCI 路径：**服务 → Gullix 点对点网络 → 设置 → 账号与专属 Key**
+
+1. 在官网控制台生成 / 复制专属 Key；
+2. 粘贴到「导入专属 Key」输入框，点「导入并激活」；
+3. 页面顶部出现绿色提示「激活成功，账号 xxx 已绑定本机」，卡片状态变为**已激活**，
+   并显示账号名、设备名与激活时间；
+4. 想确认绑定仍然有效，点「验证绑定」，会返回「绑定有效，账号 xxx · 激活于 …」。
+
+失败时页面顶部显示红色提示（Key 格式不对、官网拒绝、网络不通等），不会留下半成品状态。
+
+### 底层做了什么
+
+LuCI 本身没有账号体系，这段链路在 bridge 里按上游 `Gullix-core` 的账号客户端协议复刻：
+
+| 步骤 | 动作 |
+|---|---|
+| 1 | `POST {portal}/api/device/challenge`，带上 Key 与本机公钥，换取一次性挑战码 |
+| 2 | 用 `<data-dir>/config/core.ini` 的 `[KeyConfig] PrivateKey` 对挑战码做 Ed25519 签名 |
+| 3 | `POST {portal}/api/device/activate`，提交 Key、公钥、设备名、挑战码与签名，换回账号与 token |
+| 4 | 把凭据写入 `<data-dir>/config/account.json`（权限 0600），并把 `[CommonConfig] name` 更新为 `设备名#用户名` |
+| 5 | 核心按 `account.json` 上报绑定关系，同账号设备在 30s 内互相发现 |
+
+对应接口：`GET /api/account`（状态）、`POST /api/account/activate`（导入 Key）、`POST /api/account/verify`（校验绑定）。
+官网地址可在设置页「官网地址」或 UCI `gullix.@gullix[0].portal_url` 里改。
+
+> **数据目录必须放在持久化分区。** 节点身份（密钥对）和账号凭据都存在数据目录下，
+> 而 OpenWrt 的 `/var` 是 tmpfs 内存盘，重启就丢。本项目默认数据目录为 `/etc/gullix`（overlay 持久化），
+> 从旧版本升级时会自动把 `/var/lib/gullix` 里的身份与凭据迁移过来，无需重新导入 Key。
+> 在设置页把数据目录改成 `/var/...` 或 `/tmp/...` 会被拒绝并提示原因。
 
 ## LuCI 26.x 适配要点（踩过的坑）
 
@@ -68,6 +104,10 @@ OpenWrt 25.12 / ImmortalWrt 25.12 的 LuCI 已换成 **ucode 内核**（LuCI 26.
 | GET 参数 | `http.formvalue()` 读查询串 | 兼容层不解析 GET 查询串，需自己读 `http.getenv("QUERY_STRING")` |
 | 变量命名 | 随意取名 | **`filter` 等 Lua 内置函数名会被全局覆盖**，scope 变量要避开（如 `dev_filter`） |
 | 共享片段 | `include "x"` | 片段文件名要带扩展名：`include "gullix/style.inc"` → `style.inc.htm` |
+| 跳转地址 | `http.redirect("admin/services/x")` 以为会自动补前缀 | **不会补**，相对路径会跳到 404；用 `disp.build_url()` 生成绝对路径 |
+| 结果提示 | 依赖 session 闪存提示 | 兼容层**没有 session**，把结果放进重定向查询串 `?gx_msg=ok&gx_text=…`，页面用 `QUERY_STRING` 取回 |
+| 表单 CSRF 字段 | `sysauth` | 实际是 `name="token"` |
+| 数据目录 | 默认 `/var/lib/...` | OpenWrt 的 `/var` 是 tmpfs，**重启即丢**；默认改用 `/etc/gullix` 并自动迁移旧数据 |
 
 > 关键点：**任何控制器在 `require` 阶段抛错，会让整个 LuCI（含登录页）返回 500**。
 > 所以控制器里所有 `require` 都放在函数体内，`index()` 里只做 `entry()` 注册。

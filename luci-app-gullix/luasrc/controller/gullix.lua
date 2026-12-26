@@ -43,10 +43,45 @@ local function cfg_set(opt, value)
 	sh("uci commit " .. CONF)
 end
 
+-- 生成 LuCI 节点的绝对 URL（形如 /cgi-bin/luci/admin/services/gullix/settings）。
+-- LuCI 26.x 的 http.redirect 不会自动补 /cgi-bin/luci/ 前缀，
+-- 传相对路径会跳到错误的地址，所以统一走 dispatcher.build_url。
+local function luci_url(path)
+	local ok, disp = pcall(require, "luci.dispatcher")
+	if ok and disp and type(disp.build_url) == "function" then
+		local ok2, url = pcall(disp.build_url, path)
+		if ok2 and type(url) == "string" and url ~= "" then
+			return url
+		end
+	end
+	return "/cgi-bin/luci/" .. path
+end
+
 local function http_redirect(path)
 	local http = require "luci.http"
-	local disp = require "luci.dispatcher"
-	http.redirect(disp.build_url(path))
+	http.redirect(luci_url(path))
+end
+
+-- ---------------------------------------------------------------------------
+-- 操作结果提示
+--
+-- LuCI 26.x 的 lua-runtime 兼容层没有 session 支持（luci.http 里没有 session），
+-- 所以把一次操作的结果放在重定向的查询串里，设置页读出来展示。
+-- 比临时文件可靠：不会因为并发请求互相覆盖，也不会被中途清理掉。
+-- ---------------------------------------------------------------------------
+
+local MSG_OK = "ok"
+local MSG_ERR = "error"
+
+local function http_redirect_msg(path, kind, message)
+	local http = require "luci.http"
+
+	-- build_querystring 返回的字符串自带 "?" 或 "&" 前缀，不能再手动加 "?".
+	local url = luci_url(path)
+	if kind and kind ~= "" then
+		url = url .. http.build_querystring({ gx_msg = kind, gx_text = message or "" })
+	end
+	http.redirect(url)
 end
 
 local function bridge_port()
@@ -64,6 +99,23 @@ local function api_get(path)
 	local ok, data = pcall(json.parse, out)
 	if not ok or type(data) ~= "table" then return nil, "本地桥返回数据异常" end
 	if data.ok == false or (data.error and data.error ~= "") then
+		return nil, data.error or "本地桥返回错误"
+	end
+	return data, nil
+end
+
+-- 调本地桥的 POST 接口（激活 Key 导入等耗时较长的操作）。
+-- body 形如 {"key":"..."}，用单引号包住，避免 shell 展开。
+local function api_post(path, body, timeout)
+	local json = require "luci.jsonc"
+	local url = string.format("http://127.0.0.1:%d/api/%s", bridge_port(), path)
+	local cmd = string.format("wget -q -O- -T %d -Y off --header='Content-Type: application/json' --post-data='%s' %s 2>/dev/null",
+		timeout or 60, body, url)
+	local out = sh(cmd)
+	if out == "" then return nil, "本地桥未响应或请求超时（127.0.0.1:" .. bridge_port() .. "）" end
+	local ok, data = pcall(json.parse, out)
+	if not ok or type(data) ~= "table" then return nil, "本地桥返回数据异常" end
+	if data.ok == false then
 		return nil, data.error or "本地桥返回错误"
 	end
 	return data, nil
@@ -269,6 +321,12 @@ function index()
 	-- 设置保存
 	entry({ "admin", "services", "gullix", "settings", "save" },
 		post("settings_save")).leaf = true
+
+	-- 账号激活（导入官网 GX1- 专属 Key / 验证绑定）
+	entry({ "admin", "services", "gullix", "account", "activate" },
+		post("account_activate")).leaf = true
+	entry({ "admin", "services", "gullix", "account", "verify" },
+		post("account_verify")).leaf = true
 end
 
 -- ---------------------------------------------------------------------------
@@ -350,11 +408,20 @@ function gullix_settings()
 
 	scope.core_port = cfg_get("core_port", "9000")
 	scope.bridge_port = cfg_get("bridge_port", "8787")
-	scope.data_dir = cfg_get("data_dir", "/var/lib/gullix")
+	scope.data_dir = cfg_get("data_dir", "/etc/gullix")
 	scope.portal_url = cfg_get("portal_url", "https://2t2t.top")
 	scope.log_level = cfg_get("log_level", "info")
 	scope.node_name = cfg_get("node_name", "openwrt")
 	scope.listen_port = cfg_get("listen_port", "5502")
+
+	-- 账号激活状态
+	local acct, aerr = api_get("account")
+	scope.account = acct or {}
+	scope.account_err = aerr
+
+	-- 上一次操作的结果（重定向时带在查询串里）
+	scope.msg_kind = query_get("gx_msg")
+	scope.msg_text = query_get("gx_text")
 
 	http.prepare_content("text/html")
 	require("luci.template").render("gullix/settings", scope)
@@ -443,7 +510,8 @@ function settings_save()
 	local http = require "luci.http"
 
 	local numeric = { core_port = true, bridge_port = true, listen_port = true }
-	local fields = { "core_port", "bridge_port", "listen_port", "data_dir", "portal_url", "log_level", "node_name" }
+	local fields = { "core_port", "bridge_port", "listen_port", "portal_url", "log_level", "node_name" }
+	local warn = ""
 
 	for _, f in ipairs(fields) do
 		local v = http.formvalue(f)
@@ -459,6 +527,17 @@ function settings_save()
 		end
 	end
 
+	-- 数据目录单独处理：/var 与 /tmp 在 OpenWrt 上是内存盘，
+	-- 节点身份与账号凭据放那里会在重启后丢失。
+	local dd = http.formvalue("data_dir")
+	if dd ~= nil and dd ~= "" then
+		if dd:match("^/var/") or dd:match("^/tmp/") or dd:match("^/run/") then
+			warn = "数据目录 " .. dd .. " 位于内存盘，重启后节点身份与账号绑定会丢失，已保留原设置"
+		else
+			cfg_set("data_dir", dd)
+		end
+	end
+
 	local en = http.formvalue("enabled")
 	if en ~= nil then
 		cfg_set("enabled", (en == "1") and "1" or "0")
@@ -466,5 +545,60 @@ function settings_save()
 
 	sh(INITD .. " restart >/dev/null 2>&1")
 	sh("sleep 2")
-	http_redirect(BASE .. "/settings")
+
+	if warn ~= "" then
+		http_redirect_msg(BASE .. "/settings", MSG_ERR, warn)
+	else
+		http_redirect_msg(BASE .. "/settings", MSG_OK, "设置已保存并生效")
+	end
+end
+
+-- ---------------------------------------------------------------------------
+-- 账号激活（导入官网 GX1- 专属 Key）
+-- ---------------------------------------------------------------------------
+
+-- 校验 Key 格式：GX1- 前缀 + 64 位十六进制 = 68 字符（与上游 account.Activate 一致）
+local function valid_activation_key(key)
+	if type(key) ~= "string" then return false end
+	key = key:gsub("%s+", "")
+	if #key ~= 68 or key:sub(1, 4) ~= "GX1-" then return false end
+	return key:sub(5):match("^%x+$") ~= nil
+end
+
+function account_activate()
+	local http = require "luci.http"
+
+	local key = http.formvalue("key") or ""
+	key = key:gsub("%s+", "")
+
+	if not valid_activation_key(key) then
+		http_redirect_msg(BASE .. "/settings", MSG_ERR, "激活 Key 格式无效，应为 GX1- 开头的 68 位字符串")
+		return
+	end
+
+	local data, err = api_post("account/activate", string.format('{"key":"%s"}', key), 90)
+	if not data then
+		http_redirect_msg(BASE .. "/settings", MSG_ERR, err or "激活失败")
+		return
+	end
+
+	-- 激活后核心需要重载身份与账号凭据
+	sh(INITD .. " restart >/dev/null 2>&1")
+	sh("sleep 2")
+
+	local text = string.format("激活成功，账号 %s 已绑定本机", data.username or "未知")
+	if data.warning and data.warning ~= "" then
+		text = text .. "（" .. data.warning .. "）"
+	end
+	http_redirect_msg(BASE .. "/settings", MSG_OK, text)
+end
+
+function account_verify()
+	local data, err = api_post("account/verify", "{}", 60)
+	if not data then
+		http_redirect_msg(BASE .. "/settings", MSG_ERR, err or "验证失败")
+		return
+	end
+	http_redirect_msg(BASE .. "/settings", MSG_OK,
+		string.format("绑定有效，账号 %s · 激活于 %s", data.username or "未知", data.activated_at or "未知"))
 end

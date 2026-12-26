@@ -19,8 +19,12 @@ INIT_BIN=/usr/bin/gullix-init
 
 CORE_PORT_DEFAULT=9000
 BRIDGE_PORT_DEFAULT=8787
-DATA_DIR_DEFAULT=/var/lib/gullix
+# 节点身份（密钥对）与账号凭据必须放在持久化分区上。
+# OpenWrt 的 /var 是 tmpfs 内存盘，重启即清空，所以默认用 /etc/gullix（overlay）。
+DATA_DIR_DEFAULT=/etc/gullix
+LEGACY_DATA_DIR=/var/lib/gullix
 NODE_NAME_DEFAULT=openwrt
+PORTAL_URL_DEFAULT=https://2t2t.top
 
 get_port() {
 	uci -q get gullix.@gullix[0].core_port || echo "$CORE_PORT_DEFAULT"
@@ -38,6 +42,36 @@ get_node_name() {
 	uci -q get gullix.@gullix[0].node_name || echo "$NODE_NAME_DEFAULT"
 }
 
+get_portal_url() {
+	uci -q get gullix.@gullix[0].portal_url || echo "$PORTAL_URL_DEFAULT"
+}
+
+# 把节点身份与账号凭据从旧的 tmpfs 目录迁移到持久化目录。
+# 返回最终使用的 data_dir。
+migrate_data_dir() {
+	local cur="$1"
+
+	# 用户显式指定了其它目录（可能挂在 U 盘等持久存储上），不干预。
+	[ "$cur" = "$LEGACY_DATA_DIR" ] || { echo "$cur"; return 0; }
+
+	if [ -f "$LEGACY_DATA_DIR/config/core.ini" ]; then
+		mkdir -p "$DATA_DIR_DEFAULT/config" 2>/dev/null
+		if cp -a "$LEGACY_DATA_DIR/config/." "$DATA_DIR_DEFAULT/config/" 2>/dev/null \
+			&& [ -f "$DATA_DIR_DEFAULT/config/core.ini" ]; then
+			logger -t gullix "节点身份与账号凭据已从 $LEGACY_DATA_DIR 迁移到 $DATA_DIR_DEFAULT"
+		else
+			logger -t gullix "迁移到 $DATA_DIR_DEFAULT 失败，仍使用 $LEGACY_DATA_DIR"
+			echo "$LEGACY_DATA_DIR"
+			return 0
+		fi
+	fi
+
+	uci set gullix.@gullix[0].data_dir="$DATA_DIR_DEFAULT" 2>/dev/null
+	uci commit gullix 2>/dev/null
+	echo "$DATA_DIR_DEFAULT"
+	return 0
+}
+
 # 依据 UCI enabled 同步开机自启开关（/etc/rc.d/S??gullix 软链）
 sync_autostart() {
 	local en
@@ -50,14 +84,19 @@ sync_autostart() {
 }
 
 start_service() {
-	local core_port bridge_port data_dir node_name
+	local core_port bridge_port data_dir node_name portal_url
 
 	core_port=$(get_port)
 	bridge_port=$(get_bridge_port)
 	data_dir=$(get_data_dir)
 	node_name=$(get_node_name)
+	portal_url=$(get_portal_url)
 
 	mkdir -p "$data_dir" || return 1
+
+	# 旧版本默认把节点身份与账号凭据放在 /var/lib/gullix，而 /var 是 tmpfs，
+	# 路由器重启后身份与「官网账号绑定」都会丢失。自动迁移到持久化目录。
+	data_dir=$(migrate_data_dir "$data_dir")
 
 	# 首次启动：建节点身份（上游 gullix-init，参数是 -dir/-name，不是 --data-dir）
 	if [ ! -f "$data_dir/config/core.ini" ] && [ -x "$INIT_BIN" ]; then
@@ -79,14 +118,18 @@ start_service() {
 	procd_set_param stdout 1
 	procd_set_param stderr 1
 	procd_set_param file /etc/config/gullix
+	# 核心侧的账号同步（同账号设备发现）同样走这个官网地址
+	procd_set_param env "GULLIX_PORTAL_URL=$portal_url"
 	procd_close_instance
 
 	# 桥：HTTP/JSON -> gRPC
+	# portal 参数用于「导入官网激活 Key」；核心侧由 GULLIX_PORTAL_URL 覆盖
 	procd_open_instance bridge
-	procd_set_param command "$BRIDGE" -core-port "$core_port" -listen "127.0.0.1:$bridge_port" -data-dir "$data_dir"
+	procd_set_param command "$BRIDGE" -core-port "$core_port" -listen "127.0.0.1:$bridge_port" -data-dir "$data_dir" -portal "$portal_url"
 	procd_set_param respawn "${respawn_threshold:-3600}" "${respawn_timeout:-5}" "${respawn_retry:-5}"
 	procd_set_param stdout 1
 	procd_set_param stderr 1
+	procd_set_param env "GULLIX_PORTAL_URL=$portal_url"
 	procd_close_instance
 }
 
