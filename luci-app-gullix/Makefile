@@ -12,7 +12,7 @@ define Package/luci-app-gullix
   CATEGORY:=LuCI
   TITLE:=LuCI support for Gullix P2P network core
   URL:=https://github.com/Gullix-Development-Team/Gullix
-  DEPENDS:=+gullix-core +luci-base +luci-lua-runtime
+  DEPENDS:=+gullix-core +luci-base +luci-lua-runtime +luci-compat
 endef
 
 define Package/luci-app-gullix/description
