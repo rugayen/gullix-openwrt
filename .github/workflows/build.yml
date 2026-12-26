@@ -42,58 +42,73 @@ jobs:
           done
           ls -l bin
 
-      - name: Craft .apk packages (apk-tools format)
+      - name: Build apk-tools v3 (provides apk mkpkg)
+        run: |
+          set -e
+          sudo apt-get update -qq >/dev/null
+          sudo apt-get install -y -qq gcc make libssl-dev zlib1g-dev scdoc >/dev/null
+          git clone -q --depth 1 --branch v3.0.8 https://github.com/alpinelinux/apk-tools /tmp/apk-tools
+          make -C /tmp/apk-tools -j2 >/dev/null
+          APK=$(find /tmp/apk-tools -type f -name apk | head -1)
+          "$APK" --version
+          echo "APK=$APK" >> "$GITHUB_ENV"
+
+      - name: Craft .apk packages (apk-tools v3 format)
         run: |
           set -e
           VER="${{ steps.up.outputs.version }}"
+          APK="${{ env.APK }}"
           mkdir -p release
 
-          # apk v2 two-stream format (OpenWrt 25.12 apk-tools v3 reads v2 packages):
-          #   control.tar.gz (.PKGINFO + lifecycle scripts) ++ data.tar.gz, concatenated
-          craft_stream() {
-            tar czf release/_ctl.tgz -C "$2" .
-            tar czf release/_data.tgz -C "$3" .
-            cat release/_ctl.tgz release/_data.tgz > "$1"
-            rm -f release/_ctl.tgz release/_data.tgz
-          }
-
+          # real apk v3 packages via apk mkpkg (OpenWrt 25.12 native format);
+          # arch all = installable on any router, bridge binary arch chosen at install time
           craft_bridge() {
             arch=$1
-            pkg=release/pkg-gullix-bridge
-            ctl=release/ctl-gullix-bridge
-            rm -rf "$pkg" "$ctl"
-            mkdir -p "$pkg/usr/bin" "$pkg/etc/init.d" "$pkg/etc/config" "$ctl"
-            cp "bin/gullix-bridge-$arch" "$pkg/usr/bin/gullix-bridge"
-            cp files/etc/init.d/gullix "$pkg/etc/init.d/gullix"
-            cp files/etc/config/gullix "$pkg/etc/config/gullix"
-            size=$(du -sb "$pkg" | cut -f1)
-            printf 'pkgname: gullix-bridge\npkgver: %s-1\narch: %s\npkgdesc: Gullix HTTP->gRPC bridge for LuCI (procd + UCI)\npkglicense: AGPL-3.0\npkgmaintainer: rugayen\nsize: %s\n' "$VER" "$arch" "$size" > "$ctl/.PKGINFO"
-            craft_stream "release/gullix-bridge_${VER}-1_${arch}.apk" "$ctl" "$pkg"
+            d=release/files-gullix-bridge
+            rm -rf "$d"
+            mkdir -p "$d/usr/bin" "$d/etc/init.d" "$d/etc/config"
+            cp "bin/gullix-bridge-$arch" "$d/usr/bin/gullix-bridge"
+            cp files/etc/init.d/gullix "$d/etc/init.d/gullix"
+            cp files/etc/config/gullix "$d/etc/config/gullix"
+            "$APK" mkpkg -F "$d" -o "release/gullix-bridge_${VER}-1_${arch}.apk" \
+              -I name:gullix-bridge \
+              -I "version:${VER}-1" \
+              -I arch:all \
+              -I "description:Gullix HTTP to gRPC bridge for LuCI (procd + UCI, binary $arch)" \
+              -I license:AGPL-3.0 \
+              -I maintainer:rugayen
           }
 
           craft_luci() {
-            pkg=release/pkg-luci-app-gullix
-            ctl=release/ctl-luci-app-gullix
-            rm -rf "$pkg" "$ctl"
-            mkdir -p "$pkg/usr/lib/lua/luci/controller" "$pkg/usr/lib/lua/luci/model/cbi/gullix" "$pkg/usr/lib/lua/luci/view/gullix" "$pkg/usr/share/luci/menu.d" "$pkg/etc/firewall.d" "$ctl"
-            cp luci-app-gullix/luasrc/controller/gullix.lua "$pkg/usr/lib/lua/luci/controller/"
-            cp luci-app-gullix/luasrc/model/cbi/gullix/settings.lua "$pkg/usr/lib/lua/luci/model/cbi/gullix/"
-            cp luci-app-gullix/luasrc/view/gullix/status.htm "$pkg/usr/lib/lua/luci/view/gullix/"
-            cp luci-app-gullix/luasrc/view/gullix/devices.htm "$pkg/usr/lib/lua/luci/view/gullix/"
-            cp luci-app-gullix/luasrc/view/gullix/services.htm "$pkg/usr/lib/lua/luci/view/gullix/"
-            cp luci-app-gullix/root/usr/share/luci/menu.d/gullix.json "$pkg/usr/share/luci/menu.d/"
-            # firewall include goes into data; lifecycle scripts go into control
-            cp files/etc/firewall.d/gullix.include "$pkg/etc/firewall.d/gullix.include"
-            cp files/usr/share/gullix/post-install "$ctl/.post-install"
-            cp files/usr/share/gullix/pre-deinstall "$ctl/.pre-deinstall"
-            chmod +x "$ctl/.post-install" "$ctl/.pre-deinstall"
-            size=$(du -sb "$pkg" | cut -f1)
-            printf 'pkgname: luci-app-gullix\npkgver: %s-1\narch: all\npkgdesc: LuCI web interface for Gullix\npkglicense: AGPL-3.0\npkgmaintainer: rugayen\nsize: %s\n' "$VER" "$size" > "$ctl/.PKGINFO"
-            craft_stream "release/luci-app-gullix_${VER}-1_all.apk" "$ctl" "$pkg"
+            d=release/files-luci-app-gullix
+            rm -rf "$d"
+            mkdir -p "$d/usr/lib/lua/luci/controller" "$d/usr/lib/lua/luci/model/cbi/gullix" "$d/usr/lib/lua/luci/view/gullix" "$d/usr/share/luci/menu.d" "$d/etc/firewall.d"
+            cp luci-app-gullix/luasrc/controller/gullix.lua "$d/usr/lib/lua/luci/controller/"
+            cp luci-app-gullix/luasrc/model/cbi/gullix/settings.lua "$d/usr/lib/lua/luci/model/cbi/gullix/"
+            cp luci-app-gullix/luasrc/view/gullix/status.htm "$d/usr/lib/lua/luci/view/gullix/"
+            cp luci-app-gullix/luasrc/view/gullix/devices.htm "$d/usr/lib/lua/luci/view/gullix/"
+            cp luci-app-gullix/luasrc/view/gullix/services.htm "$d/usr/lib/lua/luci/view/gullix/"
+            cp luci-app-gullix/root/usr/share/luci/menu.d/gullix.json "$d/usr/share/luci/menu.d/"
+            cp files/etc/firewall.d/gullix.include "$d/etc/firewall.d/gullix.include"
+            "$APK" mkpkg -F "$d" -o "release/luci-app-gullix_${VER}-1_all.apk" \
+              -I name:luci-app-gullix \
+              -I "version:${VER}-1" \
+              -I arch:all \
+              -I "description:LuCI web interface for Gullix" \
+              -I license:AGPL-3.0 \
+              -I maintainer:rugayen \
+              -s post-install:files/usr/share/gullix/post-install \
+              -s pre-deinstall:files/usr/share/gullix/pre-deinstall
           }
 
           for a in arm64 amd64 arm mips; do craft_bridge "$a"; done
           craft_luci
+
+          # self-verify each package is a readable apk v3
+          for f in release/*.apk; do
+            "$APK" adbdump "$f" > /dev/null
+            echo "v3 OK: $f"
+          done
           ls -l release/*.apk
 
       - name: Upload apk artifacts
