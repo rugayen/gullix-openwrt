@@ -1,110 +1,210 @@
-<%# Dashboard: node status, links, recent activity %>
+<%# LuCI dashboard for the Gullix P2P core -%>
 <%
-local sys = require "luci.sys"
-local json = require "luci.jsonc"
-local uci = require "luci.model.uci".cursor()
-
-local function fetch(path)
-	local out = sys.exec(string.format("wget -q -O- --timeout=2 http://127.0.0.1:8787/api/%s", path))
-	if not out or #out == 0 then return nil end
-	return json.parse(out)
-end
-
-local status = fetch("status") or {}
-local devices = fetch("devices") or { items = {} }
-local services = fetch("services") or { items = {} }
-local enabled = uci:get("gullix", "gullix", "enabled") or "0"
-local fw = sys.exec("uci show firewall 2>/dev/null | grep -c 'path=/etc/firewall.d/gullix.include'") or "0"
+local st = status or {}
+local dev_list = devices or {}
+local svc_list = services or {}
+local has_err = (err ~= nil and err ~= "")
 %>
 
 <h2 name="content"><%:Gullix Dashboard%></h2>
 
+<% if has_err then %>
+<div class="alert alert-warning" role="alert">
+	<strong><%:Bridge error%>:</strong> <%= pcdata(err) %>
+</div>
+<% end %>
+
 <div class="cbi-section">
+	<div class="cbi-map-descr">
+		<h3><%:Status%></h3>
+	</div>
 	<div class="cbi-value">
-		<label class="cbi-value-title"><%:Node%></label>
+		<label class="cbi-value-title"><%:Node Name%></label>
 		<div class="cbi-value-field">
-			<%= status.node or status.error or "core unreachable" %>
-			<% if status.running then %><span class="label success"><%:Running%></span>
-			<% else %><span class="label important"><%:Stopped%></span><% end %>
+			<strong id="gullix-node"><%= pcdata(st.node or "-") %></strong>
+			<% if core_running then %>
+				<span class="label success" id="gullix-core-state"><%:Core Running%></span>
+			<% else %>
+				<span class="label important" id="gullix-core-state"><%:Core Stopped%></span>
+			<% end %>
+			<% if bridge_running then %>
+				<span class="label success"><%:Bridge Running%></span>
+			<% else %>
+				<span class="label important"><%:Bridge Stopped%></span>
+			<% end %>
 		</div>
 	</div>
 	<div class="cbi-value">
-		<label class="cbi-value-title"><%:Node ID%></label>
-		<div class="cbi-value-field"><code><%= status.node_id or "-" %></code></div>
+		<label class="cbi-value-title"><%:Node ID (Public Key)%></label>
+		<div class="cbi-value-field"><code><%= pcdata(st.node_id or "-") %></code></div>
 	</div>
 	<div class="cbi-value">
 		<label class="cbi-value-title"><%:Active Links%></label>
-		<div class="cbi-value-field"><%= status.links or 0 %></div>
+		<div class="cbi-value-field" id="gullix-links"><%= pcdata(st.links or 0) %></div>
 	</div>
 	<div class="cbi-value">
-		<label class="cbi-value-title"><%:Version%></label>
-		<div class="cbi-value-field"><%= status.version or "-" %></div>
+		<label class="cbi-value-title"><%:Published Forwards%></label>
+		<div class="cbi-value-field" id="gullix-forwards"><%= pcdata(st.forwards or 0) %></div>
+	</div>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Network%></label>
+		<div class="cbi-value-field"><pre style="margin:0;white-space:pre-wrap"><%= pcdata(st.network or "-") %></pre></div>
+	</div>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Updated At%></label>
+		<div class="cbi-value-field"><%= pcdata(st.updated_at or "-") %></div>
 	</div>
 </div>
 
 <div class="cbi-section">
-	<h3><%:Service Control%></h3>
-	<p>
-		<a class="btn cbi-button cbi-button-apply" href="<%= luci.dispatcher.build_url('admin/gullix/service/start') %>"><%:Start%></a>
-		<a class="btn cbi-button cbi-button-reset" href="<%= luci.dispatcher.build_url('admin/gullix/service/stop') %>"><%:Stop%></a>
-		<a class="btn cbi-button cbi-button-reload" href="<%= luci.dispatcher.build_url('admin/gullix/service/restart') %>"><%:Restart%></a>
-	</p>
-	<p>
-		<form method="get" action="<%= luci.dispatcher.build_url('admin/gullix/service/toggle-autostart') %>">
-			<label>
-				<input type="checkbox" checked="<%= enabled == '1' and 'checked' or '' %>"
-					onclick="this.form.submit()" />
-				<%:Auto-start on boot%>
-			</label>
-		</form>
-	</p>
+	<div class="cbi-map-descr">
+		<h3><%:Service Control%></h3>
+	</div>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Service%></label>
+		<div class="cbi-value-field">
+			<form method="post" action="<%= url(base .. '/service/start') %>" style="display:inline-block;margin-right:6px">
+				<input type="hidden" name="token" value="<%= token %>" />
+				<input type="submit" class="cbi-button cbi-button-apply" value="<%:Start%>" />
+			</form>
+			<form method="post" action="<%= url(base .. '/service/stop') %>" style="display:inline-block;margin-right:6px">
+				<input type="hidden" name="token" value="<%= token %>" />
+				<input type="submit" class="cbi-button cbi-button-reset" value="<%:Stop%>" />
+			</form>
+			<form method="post" action="<%= url(base .. '/service/restart') %>" style="display:inline-block;margin-right:6px">
+				<input type="hidden" name="token" value="<%= token %>" />
+				<input type="submit" class="cbi-button cbi-button-reload" value="<%:Restart%>" />
+			</form>
+			<form method="post" action="<%= url(base .. '/service/autostart') %>" style="display:inline-block">
+				<input type="hidden" name="token" value="<%= token %>" />
+				<input type="hidden" name="enabled" value="<%= (autostart == '1') and '0' or '1' %>" />
+				<input type="submit" class="cbi-button cbi-button-action" value="<%= (autostart == '1') and 'Disable Auto-start' or 'Enable Auto-start' %>" />
+			</form>
+			<p class="cbi-value-description">
+				<%:Current auto-start state%>:
+				<% if autostart == '1' then %>
+					<span class="label success"><%:Enabled%></span>
+				<% else %>
+					<span class="label"><%:Disabled%></span>
+				<% end %>
+			</p>
+		</div>
+	</div>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Firewall Rules%></label>
+		<div class="cbi-value-field">
+			<% if firewall then %>
+				<span class="label success"><%:Installed%></span>
+				<form method="post" action="<%= url(base .. '/firewall/remove') %>" style="display:inline-block;margin-left:8px">
+					<input type="hidden" name="token" value="<%= token %>" />
+					<input type="submit" class="cbi-button cbi-button-reset" value="<%:Remove Firewall Rules%>" />
+				</form>
+			<% else %>
+				<span class="label"><%:Not installed%></span>
+				<form method="post" action="<%= url(base .. '/firewall/add') %>" style="display:inline-block;margin-left:8px">
+					<input type="hidden" name="token" value="<%= token %>" />
+					<input type="submit" class="cbi-button cbi-button-apply" value="<%:Add Firewall Rules%>" />
+				</form>
+			<% end %>
+		</div>
+	</div>
 </div>
 
 <div class="cbi-section">
-	<h3><%:Firewall Include%></h3>
-	<p>
-		<% if fw ~= "0" and fw ~= "" then %>
-			<span class="label success"><%:Installed%></span>
-			<a class="btn cbi-button cbi-button-reset" href="<%= luci.dispatcher.build_url('admin/gullix/firewall/remove') %>"><%:Remove Firewall Rules%></a>
-		<% else %>
-			<span class="label"><%:Not installed%></span>
-			<a class="btn cbi-button cbi-button-apply" href="<%= luci.dispatcher.build_url('admin/gullix/firewall/add') %>"><%:Add Firewall Rules%></a>
-		<% end %>
-	</p>
+	<div class="cbi-map-descr">
+		<h3><%:Trusted Devices%> (<%= #dev_list %>)</h3>
+	</div>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Peers%></label>
+		<div class="cbi-value-field">
+			<% if #dev_list == 0 then %>
+				<em><%:No peer connected%></em>
+			<% else %>
+				<ul>
+				<% for _, d in ipairs(dev_list) do %>
+					<li>
+						<%= pcdata(d.name or d.remote or "-") %>
+						<code><%= pcdata(d.remote or "") %></code>
+						<% if d.trust == 'trusted' then %>
+							<span class="label success"><%:trusted%></span>
+						<% elseif d.trust == 'pending' then %>
+							<span class="label warning"><%:pending%></span>
+						<% else %>
+							<span class="label"><%:none%></span>
+						<% end %>
+						<% if d.online then %>
+							<span class="label success"><%:online%></span>
+						<% end %>
+					</li>
+				<% end %>
+				</ul>
+			<% end %>
+		</div>
+	</div>
 </div>
 
-<div class="cbi-section" id="gullix-devices">
-	<h3><%:Trusted Devices (<%= #devices.items %> )%></h3>
-	<ul>
-		<% for _, d in ipairs(devices.items) do %>
-		<li><%= d.name %> (remote: <code><%= d.remote %></code>)
-			<% if d.trust == "trusted" then %><span class="label success"><%:trusted%></span>
-			<% elseif d.trust == "pending" then %><span class="label warning"><%:pending%></span>
-			<% else %><span class="label"><%= d.trust or "none" %></span><% end %>
-			<% if d.online then %><span class="label success"><%:online%></span><% end %></li>
-		<% end %>
-	</ul>
+<div class="cbi-section">
+	<div class="cbi-map-descr">
+		<h3><%:Published Services%> (<%= #svc_list %>)</h3>
+	</div>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Forwards%></label>
+		<div class="cbi-value-field">
+			<% if #svc_list == 0 then %>
+				<em><%:No service published%></em>
+			<% else %>
+				<ul>
+				<% for _, s in ipairs(svc_list) do %>
+					<li>
+						<%= pcdata(s.proto or "") %> <%= pcdata(s.local_addr or "") %>
+						&rarr; <code><%= pcdata(s.remote or s.target or "") %></code>
+					</li>
+				<% end %>
+				</ul>
+			<% end %>
+		</div>
+	</div>
 </div>
 
-<div class="cbi-section" id="gullix-services">
-	<h3><%:Published Services (<%= #services.items %> )%></h3>
-	<ul>
-		<% for _, s in ipairs(services.items) do %>
-		<li><%= s.proto:upper() %> <%= s.local %> &rarr; peer <code><%= s.remote %></code></li>
-		<% end %>
-	</ul>
+<div class="cbi-section">
+	<div class="cbi-map-descr">
+		<h3><%:Quick Links%></h3>
+	</div>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Pages%></label>
+		<div class="cbi-value-field">
+			<a class="cbi-button cbi-button-action" href="<%= url(base .. '/devices') %>"><%:Devices%></a>
+			<a class="cbi-button cbi-button-action" href="<%= url(base .. '/services') %>"><%:Services%></a>
+			<a class="cbi-button cbi-button-action" href="<%= url(base .. '/settings') %>"><%:Settings%></a>
+		</div>
+	</div>
 </div>
 
-<script>
-	// refresh dashboard every 5s via LuCI's own JSON API (same origin)
-	setInterval(function () {
-		fetch('/cgi-bin/luci/admin/gullix/api/status', { cache: 'no-store' })
-			.then(function (r) { return r.json(); })
-			.then(function (d) {
-				if (d && d.node) {
-					var el = document.querySelector('#gullix-devices');
-				}
-			})
-			.catch(function () {});
-	}, 5000);
+<script type="text/javascript">
+	// 每 5 秒刷新一次核心状态（走 LuCI 自身的 JSON 接口，避免直连本机端口）
+	function gullixRefresh() {
+		var xhr = new XMLHttpRequest();
+		xhr.open('GET', '<%= url(base .. '/api/status') %>', true);
+		xhr.setRequestHeader('Accept', 'application/json');
+		xhr.onload = function () {
+			if (xhr.status !== 200) return;
+			var d;
+			try { d = JSON.parse(xhr.responseText); } catch (e) { return; }
+			if (!d || !d.ok || !d.status) return;
+			var s = d.status;
+			var node = document.getElementById('gullix-node');
+			if (node && s.node) node.textContent = s.node;
+			var links = document.getElementById('gullix-links');
+			if (links && s.links !== undefined) links.textContent = s.links;
+			var fwd = document.getElementById('gullix-forwards');
+			if (fwd && s.forwards !== undefined) fwd.textContent = s.forwards;
+			var core = document.getElementById('gullix-core-state');
+			if (core) {
+				core.textContent = d.core_running ? 'Core Running' : 'Core Stopped';
+				core.className = 'label ' + (d.core_running ? 'success' : 'important');
+			}
+		};
+		xhr.send();
+	}
+	if (window.setInterval) window.setInterval(gullixRefresh, 5000);
 </script>

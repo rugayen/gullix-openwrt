@@ -7,16 +7,16 @@
 ```
 gullix-openwrt/
 ├── files/                    # 安装到路由器的文件
-│   ├── etc/init.d/gullix    # procd 服务脚本（core + bridge）
+│   ├── etc/init.d/gullix     # procd 服务脚本（core + bridge）
 │   ├── etc/config/gullix     # UCI 配置
-│   ├── etc/firewall.d/gullix.include  # 防火墙规则（随 luci 包安装/卸载）
-│   └── usr/share/gullix/     # .post-install / .pre-deinstall 生命周期脚本
+│   └── usr/share/gullix/     # firewall.sh + .post-install / .pre-deinstall
 ├── luci-app-gullix/          # LuCI 应用包（独立 apk）
-│   ├── luasrc/controller/gullix.lua       # 菜单 + JSON API + 服务控制端点
-│   ├── luasrc/view/gullix/                # 页面（仪表盘含启停按钮/自启开关/防火墙）
-│   ├── luasrc/model/cbi/gullix/settings.lua
-│   └── root/usr/share/luci/menu.d/gullix.json
+│   ├── luasrc/controller/gullix.lua       # 菜单注册 + 页面 + POST 动作
+│   └── luasrc/view/gullix/                # 仪表盘 / 设备 / 服务 / 设置
 ├── bridge/                   # HTTP→gRPC bridge（Go），LuCI 经它访问核心
+│   ├── main.go               # TLS + x-gullix-key 鉴权的真实 gRPC 客户端
+│   ├── pb/                   # 上游生成好的 protobuf 绑定（JettyNat.CoreEngine）
+│   └── proto/core_api.proto  # 上游 proto 原文
 ├── scripts/
 │   ├── apk-tools.sh          # 获取带 mkpkg 的 apk-tools v3（源码编译 / 预编译兜底）
 │   ├── build-apk.sh          # 产出原生 .apk（ADB 格式）
@@ -26,14 +26,33 @@ gullix-openwrt/
 └── .github/workflows/build.yml  # GitHub Actions 多架构构建
 ```
 
-架构：LuCI（Lua）→ HTTP/JSON（`127.0.0.1:8787`）→ bridge（Go）→ gRPC（`127.0.0.1:9000`）→ Gullix 核心。
+架构：**LuCI（Lua）→ HTTP/JSON（`127.0.0.1:8787`）→ bridge（Go）→ gRPC over TLS（`127.0.0.1:9000`）→ Gullix 核心**。
 
 ## LuCI 功能
 
-- **仪表盘**：节点状态 / 设备信任 / 服务共享
-- **服务控制**：启动 / 停止 / 重启按钮（调 `/etc/init.d/gullix`）
-- **自启动开关**：勾选即 `uci set gullix.enabled` + `init.d enable`（重启生效）
-- **防火墙规则**：安装 luci 包自动注册防火墙 include（`.post-install`），卸载自动删除（`.pre-deinstall`）；仪表盘也可手动添加/移除
+- **仪表盘**：节点名 / Node ID / 活跃连接 / 转发数 / 网络诊断，页面每 5 秒自动刷新
+- **服务控制**：启动 / 停止 / 重启按钮（POST + CSRF token，调用 `/etc/init.d/gullix`）
+- **自启动开关**：一键切换，同时写 UCI `enabled` 与 `/etc/init.d/gullix enable|disable`
+- **防火墙规则**：仪表盘可添加/移除；安装 luci 包自动添加，卸载自动删除
+- **设备页**：已连接节点（可信 / 待确认 / 未信任、在线状态、延迟）
+- **服务页**：已发布的转发（协议 / 本地地址 / 对端）
+- **设置页**：节点名、核心 gRPC 端口、桥端口、数据目录、日志级别、账号门户、自启开关
+
+## LuCI 26.x 适配要点（踩过的坑）
+
+OpenWrt 25.12 / ImmortalWrt 25.12 的 LuCI 已换成 **ucode 内核**（LuCI 26.x），老式 Lua 应用要跑在
+`luci-lua-runtime` + `luci-compat` 兼容层上，规则和 23.05 不一样：
+
+| 事项 | 老写法（会 500） | 本项目写法 |
+|---|---|---|
+| 控制器结构 | 顶层直接 `entry()` | `module("luci.controller.gullix", package.seeall)` + `index()` 内 `entry()` |
+| CBI 类 | `SimpleForm(...)` / `Map(...)` 裸调用 | `require "luci.cbi"` 后使用；本项目改用普通表单，避开兼容层差异 |
+| 模板渲染 | `http.include("gullix/status")` | `require("luci.template").render("gullix/status", scope)` |
+| 菜单 | `menu.d/*.json`（会与控制器打架） | 只用控制器 `entry()` 注册（`服务 → Gullix`） |
+| 写操作 | GET 链接 | `post(...)` 动作 + 表单里的 `token`（CSRF） |
+
+> 关键点：**任何控制器在 `require` 阶段抛错，会让整个 LuCI（含登录页）返回 500**。
+> 所以控制器里所有 `require` 都放在函数体内，`index()` 里只做 `entry()` 注册。
 
 ## 包形态说明（重要）
 
@@ -42,8 +61,23 @@ gullix-openwrt/
   手工打 tar 包一定会报 `v2 package format error` / `file format is invalid or inconsistent`。
 - 本项目用 **apk-tools v3 的 `apk mkpkg`** 产出原生包（`apk-tools` 版本与 OpenWrt 25.12 内置的 **3.0.5** 对齐）。
 - 所有包在发布前都会用 **OpenWrt 25.12 官方 apk（apk-tools 3.0.5，从 x86/64 rootfs 里取出）真实安装一遍**，
-  装不上就不会发布。
+  装不上就不会发布；校验还会检查文件属主是 `root:root`（否则装到设备上会变成 `nobody:nogroup`）。
 - 本项目为**纯原生 apk 包**：核心 + bridge 直接跑在路由器上（procd 托管），**不使用 Docker**。
+
+## 防火墙
+
+OpenWrt 25.12 用 **fw4（nftables）**，`/etc/firewall.d/*.include` 这种 iptables 语法的 include 段
+fw4 根本不认（会报 `specifies unknown option 'name'`）。因此本项目统一用 **UCI rule 段**，
+由 `/usr/share/gullix/firewall.sh` 幂等管理：
+
+| 段名 | 作用 |
+|---|---|
+| `gullix_bridge` | LAN → 桥 HTTP 端口（默认 8787） |
+| `gullix_p2p` | WAN → 核心 P2P 监听端口（默认 5502，tcp+udp） |
+| `gullix_control` | WAN → 核心 gRPC 控制端口（默认 9000，REJECT） |
+
+脚本会先探测区域是否存在（`lan` / `wan`），区域不存在就不建对应规则，避免 fw4 整条跳过。
+安装 luci 包时 `.post-install` 自动添加，卸载时 `.pre-deinstall` 自动删除。
 
 ## 在线安装（一键）
 
@@ -55,8 +89,8 @@ curl -fsSL https://raw.githubusercontent.com/rugayen/gullix-openwrt/main/scripts
 
 脚本逻辑：识别 `uname -m` 架构（x86_64→amd64 / aarch64→arm64 / armv7*→armv7 / i386→x86）
 → 取 GitHub 最新 release tag（跟随上游）→ 下载 `gullix-bridge_<ver>-r1_<arch>.apk` 与
-`luci-app-gullix_<ver>-r1_all.apk` → `apk add --allow-untrusted` → `uci set gullix.enabled='1'`
-+ `init.d enable/start`。防火墙规则随 luci 包安装自动注册。
+`luci-app-gullix_<ver>-r1_all.apk` → `apk add --allow-untrusted` → 检查/补装 `luci-lua-runtime`
+→ `uci set gullix.enabled='1'` + `init.d enable/start`。
 
 ## 部署（路由器上，手动）
 
@@ -64,6 +98,7 @@ curl -fsSL https://raw.githubusercontent.com/rugayen/gullix-openwrt/main/scripts
 # 版本号见最新 release tag（跟随上游），架构按路由器实际选择
 apk add --allow-untrusted gullix-bridge_<ver>-r1_<arch>.apk
 apk add --allow-untrusted luci-app-gullix_<ver>-r1_all.apk
+apk add --allow-untrusted luci-lua-runtime luci-compat   # LuCI 26.x 兼容层（精简固件需要）
 uci set gullix.@gullix[0].enabled='1'
 uci set gullix.@gullix[0].portal_url='https://2t2t.top'
 uci commit gullix
@@ -74,7 +109,7 @@ uci commit gullix
 > 离线安装：把两个 `.apk` scp 到路由器再 `apk add --allow-untrusted ./xxx.apk`。
 > 本项目包**未签名**（没有 OpenWrt 官方私钥），必须带 `--allow-untrusted`。
 
-LuCI 入口：**服务 → Gullix**（仪表盘 / 设备信任 / 服务共享 / 设置）。LuCI 2（OpenWrt 25.12 默认）经 `luci-compat` 运行本 Lua 应用；如需原生 LuCI 2，把 `luasrc` 迁入 `applications/luci-app-gullix/htdocs` 体系即可，API 不变。
+LuCI 入口：**服务 → Gullix**（仪表盘 / 设备 / 服务 / 设置）。
 
 ## 构建（自动跟随上游）
 
@@ -100,6 +135,17 @@ VER=$VER ARCHS="$ARCHS" ./scripts/ci-build.sh
 
 `ci-build.sh` 依次尝试两种 apk-tools 来源（源码编译 v3.0.5 → Alpine edge 预编译静态版），
 谁产出的包能通过 OpenWrt 官方 apk 校验就用谁的产物；两个都不通过则直接失败、不发布。
+
+> bridge 用到的 protobuf 绑定已经生成好放在 `bridge/pb/`，CI 只需要 `go build`，不需要装 protoc。
+
+## 桥与核心的通信约定（与上游一致）
+
+- 控制接口：上游 `JettyNat.CoreEngine`（`core_api.proto`），默认 `127.0.0.1:9000`
+- 传输安全：核心自签内存证书，导出到 `<data-dir>/config/control-cert.pem`（SAN: `localhost` / `127.0.0.1`）
+  → 客户端把它当 RootCA，`ServerName=localhost`，TLS ≥ 1.2
+- 鉴权：每次调用带 metadata `x-gullix-key` = `<data-dir>/config/core.ini` 的 `[KeyConfig] PassKey`
+- 核心初始化：`gullix-init -dir <数据目录> -name <节点名>`（注意是 `-dir`，不是 `--data-dir`）
+- 核心运行：`gullix-core -data-dir <数据目录> -no-pause`
 
 ## 推送到自己的 GitHub
 

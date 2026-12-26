@@ -46,11 +46,19 @@ endef
 
 define Package/gullix-core/install
 	$(INSTALL_DIR) $(1)/usr/bin
+	$(INSTALL_DIR) $(1)/etc/init.d
+	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/gullix-core $(1)/usr/bin/gullix-core
 	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/gullix-bridge $(1)/usr/bin/gullix-bridge
-	$(CP) ./files/ $(1)/
-	$(INSTALL_DIR) $(1)/etc/hotplug.d/iface
+	$(INSTALL_BIN) ./files/etc/init.d/gullix $(1)/etc/init.d/gullix
 	$(INSTALL_CONF) ./files/etc/config/gullix $(1)/etc/config/gullix
+endef
+
+define Package/gullix-core/postinst
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] && exit 0
+/etc/init.d/gullix enable >/dev/null 2>&1 || true
+exit 0
 endef
 
 $(eval $(call BuildPackage,gullix-core))

@@ -36,6 +36,19 @@ UPSTREAM_URL="https://github.com/$UPSTREAM_REPO/releases/download/$UPSTREAM_TAG"
 
 mkdir -p "$OUT" "$WORK"
 
+# 包内文件的属主必须归 root:root，否则装到设备上会变成 nobody:nogroup
+# （apk v3 的 ADB 格式会记录文件 uid/gid）
+own_root() {
+	if [ "$(id -u)" = "0" ]; then
+		chown -R 0:0 "$@"
+	elif command -v sudo >/dev/null 2>&1; then
+		sudo chown -R 0:0 "$@"
+	else
+		echo "!! 无法把包内文件属主改成 root（uid=$(id -u)，无 sudo）" >&2
+		return 1
+	fi
+}
+
 # ----------------------------------------------------------------------------
 # 1) 取上游核心二进制（静态 Go 链接，OpenWrt/musl 可直接运行）
 # ----------------------------------------------------------------------------
@@ -76,6 +89,7 @@ for a in $ARCHS; do
 	[ -s "$WORK/gullix-init-$a" ] && install -m 0755 "$WORK/gullix-init-$a" "$d/usr/bin/gullix-init"
 	install -m 0755 "$ROOT/files/etc/init.d/gullix" "$d/etc/init.d/gullix"
 	install -m 0644 "$ROOT/files/etc/config/gullix" "$d/etc/config/gullix"
+	own_root "$d"
 
 	out="$OUT/gullix-bridge_${PKGVER}_${a}.apk"
 	rm -f "$out"
@@ -93,30 +107,26 @@ done
 
 # ----------------------------------------------------------------------------
 # 3) LuCI 包（纯 Lua/HTML，noarch）
+#
+#    菜单由控制器（/usr/lib/lua/luci/controller/gullix.lua）注册，
+#    适配 LuCI 26.x 的 lua-runtime 兼容层，不依赖 menu.d/*.json。
 # ----------------------------------------------------------------------------
 d="$WORK/stage-luci"
 rm -rf "$d"
 mkdir -p "$d/usr/lib/lua/luci/controller" \
-         "$d/usr/lib/lua/luci/model/cbi/gullix" \
          "$d/usr/lib/lua/luci/view/gullix" \
-         "$d/usr/share/luci/menu.d" \
-         "$d/usr/share/gullix" \
-         "$d/etc/firewall.d"
+         "$d/usr/share/gullix"
 
 install -m 0644 "$ROOT/luci-app-gullix/luasrc/controller/gullix.lua" \
 	"$d/usr/lib/lua/luci/controller/gullix.lua"
-install -m 0644 "$ROOT/luci-app-gullix/luasrc/model/cbi/gullix/settings.lua" \
-	"$d/usr/lib/lua/luci/model/cbi/gullix/settings.lua"
-for v in status devices services; do
+for v in status devices services settings; do
 	install -m 0644 "$ROOT/luci-app-gullix/luasrc/view/gullix/$v.htm" \
 		"$d/usr/lib/lua/luci/view/gullix/$v.htm"
 done
-install -m 0644 "$ROOT/luci-app-gullix/root/usr/share/luci/menu.d/gullix.json" \
-	"$d/usr/share/luci/menu.d/gullix.json"
-install -m 0644 "$ROOT/files/etc/firewall.d/gullix.include" \
-	"$d/etc/firewall.d/gullix.include"
+install -m 0755 "$ROOT/files/usr/share/gullix/firewall.sh" "$d/usr/share/gullix/firewall.sh"
 install -m 0755 "$ROOT/files/usr/share/gullix/post-install" "$d/usr/share/gullix/post-install"
 install -m 0755 "$ROOT/files/usr/share/gullix/pre-deinstall" "$d/usr/share/gullix/pre-deinstall"
+own_root "$d"
 
 out="$OUT/luci-app-gullix_${PKGVER}_all.apk"
 rm -f "$out"

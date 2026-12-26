@@ -17,10 +17,11 @@
 #   2. 架构自动映射（amd64/arm64/armv7/x86，与上游 node 包命名一致）
 #   3. 解析最新 release（跟随上游版本）
 #   4. 下载 gullix-bridge + luci-app-gullix 并 apk add --allow-untrusted
-#      （luci 包自带 .post-install：自动注册防火墙 include）
+#      （luci 包自带 .post-install：自动注册防火墙规则）
 #   5. 已装过则升级（保留 UCI 配置）；全新安装则写默认配置
-#   6. 启用自启动并启动服务
-#   7. 校验安装结果并输出摘要
+#   6. 检查/补装 luci-lua-runtime（LuCI 26.x 兼容层）
+#   7. 启用自启动并启动服务
+#   8. 校验安装结果并输出摘要
 # ============================================================================
 
 set -e
@@ -143,6 +144,20 @@ uci -q set gullix.@gullix[0].enabled='1' 2>/dev/null || true
 uci commit gullix
 
 # ----------------------------------------------------------------------------
+# 6) LuCI 运行时（LuCI 26.x 的 lua-runtime 兼容层）
+# ----------------------------------------------------------------------------
+if [ ! -f /usr/lib/lua/luci/dispatcher.lua ]; then
+    log "未检测到 luci-lua-runtime，尝试安装..."
+    apk add --allow-untrusted --force-non-repository --force-missing-repositories \
+        luci-lua-runtime luci-compat >/dev/null 2>&1 || true
+fi
+if [ -f /usr/lib/lua/luci/dispatcher.lua ]; then
+    log "LuCI 运行时：已就绪 ✓"
+else
+    log "LuCI 运行时：缺失 ✗ —— LuCI 页面将不可用，请执行：apk add luci-lua-runtime luci-compat"
+fi
+
+# ----------------------------------------------------------------------------
 # 6) 启用自启动并启动服务
 # ----------------------------------------------------------------------------
 /etc/init.d/gullix enable
@@ -167,7 +182,7 @@ else
 fi
 log "自启  ：$(/etc/init.d/gullix enabled >/dev/null 2>&1 && echo 已启用 ✓ || echo 未启用 ✗)"
 log "LuCI  ：服务 → Gullix（仪表盘含启动/停止/重启与自启开关）"
-log "防火墙：由 luci 包安装脚本自动注册（卸载时自动删除）"
+log "防火墙：UCI rule 段 gullix_bridge / gullix_p2p / gullix_control（安装加、卸载删）"
 log "版本  ：$VER（跟随上游 Gullix-Development-Team/Gullix）"
 log "-------------------------------------------"
 log "卸载：apk del luci-app-gullix gullix-bridge"

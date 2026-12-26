@@ -78,9 +78,17 @@ done
 [ -x "$TESTROOT/usr/bin/gullix-bridge" ] || { echo "!! 缺少 /usr/bin/gullix-bridge" >&2; fail=1; }
 [ -x "$TESTROOT/usr/bin/gullix-core" ]   || { echo "!! 缺少 /usr/bin/gullix-core" >&2; fail=1; }
 [ -f "$TESTROOT/usr/lib/lua/luci/controller/gullix.lua" ] || { echo "!! 缺少 LuCI 控制器" >&2; fail=1; }
+for v in status devices services settings; do
+	[ -f "$TESTROOT/usr/lib/lua/luci/view/gullix/$v.htm" ] || { echo "!! 缺少 LuCI 视图 $v.htm" >&2; fail=1; }
+done
+[ -x "$TESTROOT/usr/share/gullix/firewall.sh" ] || { echo "!! 缺少防火墙脚本" >&2; fail=1; }
 [ -f "$TESTROOT/etc/init.d/gullix" ]      || { echo "!! 缺少 init 脚本" >&2; fail=1; }
 [ -f "$TESTROOT/etc/config/gullix" ]      || { echo "!! 缺少 UCI 配置" >&2; fail=1; }
-[ -f "$TESTROOT/etc/firewall.d/gullix.include" ] || { echo "!! 缺少防火墙 include" >&2; fail=1; }
+[ -f "$TESTROOT/etc/config/gullix.apk-new" ] && { echo "!! UCI 配置被当成新文件（.apk-new）" >&2; fail=1; }
+
+# 包内文件属主必须是 root:root
+badowner=$(find "$TESTROOT/etc" "$TESTROOT/usr" -user nobody 2>/dev/null | head -5 || true)
+[ -n "$badowner" ] && { echo "!! 包内文件属主不是 root：$badowner" >&2; fail=1; }
 
 if [ "$fail" != 0 ]; then
 	echo "!! 校验未通过" >&2

@@ -1,0 +1,103 @@
+<%# Gullix settings form -%>
+<%include "header"%>
+<%
+local levels = { "debug", "info", "warn", "error" }
+local cur_level = log_level or "info"
+%>
+
+<h2 name="content"><%:Gullix Settings%></h2>
+
+<form method="post" action="<%= url(base .. '/settings/save') %>">
+	<input type="hidden" name="token" value="<%= token %>" />
+
+	<div class="cbi-section">
+		<div class="cbi-map-descr">
+			<h3><%:Core%></h3>
+		</div>
+		<div class="cbi-value">
+			<label class="cbi-value-title"><%:Node Name%></label>
+			<div class="cbi-value-field">
+				<input type="text" name="node_name" value="<%= pcdata(node_name) %>" class="cbi-input-text" />
+				<div class="cbi-value-description"><%:Name of this node on the Gullix network.%></div>
+			</div>
+		</div>
+		<div class="cbi-value">
+			<label class="cbi-value-title"><%:Core gRPC Port%></label>
+			<div class="cbi-value-field">
+				<input type="text" name="core_port" value="<%= pcdata(core_port) %>" class="cbi-input-text" />
+				<div class="cbi-value-description"><%:Control port of the core (loopback only, default 9000).%></div>
+			</div>
+		</div>
+		<div class="cbi-value">
+			<label class="cbi-value-title"><%:Bridge HTTP Port%></label>
+			<div class="cbi-value-field">
+				<input type="text" name="bridge_port" value="<%= pcdata(bridge_port) %>" class="cbi-input-text" />
+				<div class="cbi-value-description"><%:Port used by this LuCI interface to query the core (default 8787).%></div>
+			</div>
+		</div>
+		<div class="cbi-value">
+			<label class="cbi-value-title"><%:Data Directory%></label>
+			<div class="cbi-value-field">
+				<input type="text" name="data_dir" value="<%= pcdata(data_dir) %>" class="cbi-input-text" />
+				<div class="cbi-value-description"><%:Directory holding core.ini, control certificate and logs.%></div>
+			</div>
+		</div>
+		<div class="cbi-value">
+			<label class="cbi-value-title"><%:Log Level%></label>
+			<div class="cbi-value-field">
+				<select name="log_level" class="cbi-input-select">
+					<% for _, lv in ipairs(levels) do %>
+					<option value="<%= lv %>"<%= (lv == cur_level) and ' selected="selected"' or '' %>><%= pcdata(lv) %></option>
+					<% end %>
+				</select>
+			</div>
+		</div>
+		<div class="cbi-value">
+			<label class="cbi-value-title"><%:Account Portal%></label>
+			<div class="cbi-value-field">
+				<input type="text" name="portal_url" value="<%= pcdata(portal_url) %>" class="cbi-input-text" />
+				<div class="cbi-value-description"><%:Portal used to bind this node to an account.%></div>
+			</div>
+		</div>
+	</div>
+
+	<div class="cbi-section">
+		<div class="cbi-map-descr">
+			<h3><%:Startup%></h3>
+		</div>
+		<div class="cbi-value">
+			<label class="cbi-value-title"><%:Auto-start on boot%></label>
+			<div class="cbi-value-field">
+				<input type="checkbox" name="enabled" value="1"<%= (autostart == '1') and ' checked="checked"' or '' %> />
+				<span class="cbi-value-description"><%:Start the Gullix service automatically when the router boots.%></span>
+			</div>
+		</div>
+	</div>
+
+	<div class="cbi-section">
+		<div class="cbi-map-descr">
+			<h3><%:Firewall%></h3>
+		</div>
+		<div class="cbi-value">
+			<label class="cbi-value-title"><%:Firewall Rules%></label>
+			<div class="cbi-value-field">
+				<% if firewall then %>
+					<span class="label success"><%:Installed%></span>
+				<% else %>
+					<span class="label"><%:Not installed%></span>
+				<% end %>
+				<div class="cbi-value-description"><%:Managed by /usr/share/gullix/firewall.sh (added on install, removed on uninstall).%></div>
+			</div>
+		</div>
+	</div>
+
+	<div class="cbi-section">
+		<div class="cbi-value">
+			<div class="cbi-value-field">
+				<input type="submit" class="cbi-button cbi-button-save important" value="<%:Save & Apply%>" />
+				<a class="cbi-button cbi-button-cancel" href="<%= url(base .. '/status') %>"><%:Cancel%></a>
+			</div>
+		</div>
+	</div>
+</form>
+<%include "footer"%>

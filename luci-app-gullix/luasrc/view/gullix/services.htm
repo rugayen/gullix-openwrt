@@ -1,31 +1,60 @@
-<%# Service sharing list %>
+<%# Published service (forward) list -%>
+<%include "header"%>
 <%
-local sys = require "luci.sys"
-local json = require "luci.jsonc"
-
-local function fetch(path)
-	local out = sys.exec(string.format("wget -q -O- --timeout=2 http://127.0.0.1:8787/api/%s", path))
-	if not out or #out == 0 then return nil end
-	return json.parse(out)
-end
-
-local services = fetch("services") or { items = {} }
+local svc_list = services or {}
+local has_err = (err ~= nil and err ~= "")
 %>
 
 <h2 name="content"><%:Published & Mapped Services%></h2>
 
-<div class="cbi-section">
-	<table class="table">
-		<tr class="cbi-rowstyle-1">
-			<th><%:Name%></th><th><%:Proto%></th><th><%:Local%></th><th><%:Peer%></th>
-		</tr>
-		<% for _, s in ipairs(services.items) do %>
-		<tr class="cbi-rowstyle-2">
-			<td><%= s.name %></td>
-			<td><%= s.proto %></td>
-			<td><%= s.local %></td>
-			<td><code><%= s.remote %></code></td>
-		</tr>
-		<% end %>
-	</table>
+<% if has_err then %>
+<div class="alert alert-warning" role="alert">
+	<strong><%:Bridge error%>:</strong> <%= pcdata(err) %>
 </div>
+<% end %>
+
+<div class="cbi-section">
+	<div class="cbi-map-descr">
+		<h3><%:Forwards%> (<%= #svc_list %>)</h3>
+	</div>
+	<% if #svc_list == 0 then %>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Status%></label>
+		<div class="cbi-value-field"><em><%:No service published%></em></div>
+	</div>
+	<% else %>
+	<div class="cbi-section">
+		<table class="table">
+			<tr class="cbi-rowstyle-1 table-titles">
+				<th><%:Name%></th>
+				<th><%:Proto%></th>
+				<th><%:Local Address%></th>
+				<th><%:Peer%></th>
+				<th><%:Target%></th>
+			</tr>
+			<% for _, s in ipairs(svc_list) do %>
+			<tr class="cbi-rowstyle-2">
+				<td><%= pcdata(s.name or "-") %></td>
+				<td><%= pcdata(s.proto or "-") %></td>
+				<td><code><%= pcdata(s.local_addr or "-") %></code></td>
+				<td><code><%= pcdata(s.remote or "-") %></code></td>
+				<td><%= pcdata(s.target or "-") %></td>
+			</tr>
+			<% end %>
+		</table>
+	</div>
+	<% end %>
+</div>
+
+<div class="cbi-section">
+	<div class="cbi-map-descr">
+		<h3><%:Information%></h3>
+	</div>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Hint%></label>
+		<div class="cbi-value-field">
+			<%:Forwards are created from the Gullix client or the core control API and are listed here read-only.%>
+		</div>
+	</div>
+</div>
+<%include "footer"%>

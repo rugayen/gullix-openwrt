@@ -5,8 +5,6 @@ bin/
 gullix-src/
 .build/
 release/
-# go
-bridge/pb/*.pb.go
 # OS
 .DS_Store
 Thumbs.db

@@ -1,121 +1,284 @@
--- LuCI controller: /admin/gullix/*
-local sys = require "luci.sys"
-local json = require "luci.jsonc"
-local http = require "luci.http"
-local uci = require "luci.model.uci".cursor()
+-- LuCI controller: Gullix P2P core (OpenWrt 25.12 / LuCI 26.x)
+--
+-- 兼容层要点（实测 ImmortalWrt 25.12.2 + LuCI 26.298 / luci-lua-runtime）：
+--   1) 控制器必须声明 module("luci.controller.gullix", package.seeall) 并提供
+--      index()；entry() 只能在 index() 内注册，顶层调用不会生效。
+--   2) SimpleForm / Map / NamedSection 等 CBI 类不是全局，需要 require "luci.cbi"。
+--   3) luci.http 没有 include()，模板渲染用 require("luci.template").render(name, scope)。
+--   4) luci.sys.exec 可用（内部是 io.popen）。子进程访问本机 HTTP 必须关闭代理
+--      （uclient-fetch -Y off），否则会走 http_proxy 而失败。
+--   5) 写操作一律用 POST + LuCI CSRF token（post(...) 动作）。
+module("luci.controller.gullix", package.seeall)
 
-local api_base = "http://127.0.0.1:8787/api"
+local BASE = "admin/services/gullix"
+local INITD = "/etc/init.d/gullix"
+local FWSCRIPT = "/usr/share/gullix/firewall.sh"
+local CONF = "gullix"
 
-local function api_fetch(path)
-	local out = sys.exec(string.format(
-		"wget -q -O- --timeout=2 %s/%s", api_base, path))
-	if not out or #out == 0 then
-		return nil
+-- ---------------------------------------------------------------------------
+-- 基础工具
+-- ---------------------------------------------------------------------------
+
+local function sh(cmd)
+	local sys = require "luci.sys"
+	local out = sys.exec(cmd)
+	if out == nil then return "" end
+	out = out:gsub("^[ \t\r\n]+", ""):gsub("[ \t\r\n]+$", "")
+	return out
+end
+
+local function cfg_get(opt, default)
+	local v = sh(string.format("uci -q get %s.@%s[0].%s 2>/dev/null", CONF, CONF, opt))
+	if v == "" or v == nil then return default end
+	return v
+end
+
+local function cfg_set(opt, value)
+	value = tostring(value):gsub("'", "")
+	sh(string.format("uci set %s.@%s[0].%s='%s' 2>/dev/null", CONF, CONF, opt, value))
+	sh("uci commit " .. CONF)
+end
+
+local function http_redirect(path)
+	local http = require "luci.http"
+	local disp = require "luci.dispatcher"
+	http.redirect(disp.build_url(path))
+end
+
+local function bridge_port()
+	local p = tonumber(cfg_get("bridge_port", "8787"))
+	if p == nil or p < 1 or p > 65535 then return 8787 end
+	return p
+end
+
+-- 调本地桥（HTTP/JSON -> gRPC）。桥始终返回 200，错误放在 ok/error 字段里。
+local function api_get(path)
+	local json = require "luci.jsonc"
+	local url = string.format("http://127.0.0.1:%d/api/%s", bridge_port(), path)
+	local out = sh(string.format("wget -q -O- -T 5 -Y off %s 2>/dev/null", url))
+	if out == "" then return nil, "bridge unreachable (127.0.0.1:" .. bridge_port() .. ")" end
+	local ok, data = pcall(json.parse, out)
+	if not ok or type(data) ~= "table" then return nil, "invalid response from bridge" end
+	if data.ok == false or (data.error and data.error ~= "") then
+		return nil, data.error or "bridge error"
 	end
-	return json.parse(out)
+	return data, nil
 end
 
-local function render_page(template)
-	http.prepare_content("text/html")
-	http.include(string.format("gullix/%s", template))
+local function process_alive(name)
+	return sh("pidof " .. name) ~= ""
 end
 
-local function json_response(data)
-	http.prepare_content("application/json")
-	http.write(json.stringify(data))
+local function firewall_installed()
+	return sh("uci -q show firewall.gullix_bridge 2>/dev/null | head -1") ~= ""
 end
 
-local function require_auth()
-	if not http.auth_user or not http.auth_user:match("^root$") and not http.auth_user:match("^admin$") then
-		http.status(403)
-		http.write("Forbidden")
-		return false
-	end
-	return true
+-- ---------------------------------------------------------------------------
+-- 菜单注册
+-- ---------------------------------------------------------------------------
+
+function index()
+	local page
+
+	page = entry({ "admin", "services", "gullix" },
+		alias("admin", "services", "gullix", "status"), _("Gullix"), 60)
+
+	entry({ "admin", "services", "gullix", "status" },
+		call("gullix_status"), _("Dashboard"), 10).leaf = true
+	entry({ "admin", "services", "gullix", "devices" },
+		call("gullix_devices"), _("Devices"), 20).leaf = true
+	entry({ "admin", "services", "gullix", "services" },
+		call("gullix_services"), _("Services"), 30).leaf = true
+	entry({ "admin", "services", "gullix", "settings" },
+		call("gullix_settings"), _("Settings"), 40).leaf = true
+
+	-- JSON 接口（页面自动刷新）
+	entry({ "admin", "services", "gullix", "api", "status" },
+		call("api_status")).leaf = true
+
+	-- 服务控制（POST + CSRF token）
+	entry({ "admin", "services", "gullix", "service", "start" },
+		post("service_start")).leaf = true
+	entry({ "admin", "services", "gullix", "service", "stop" },
+		post("service_stop")).leaf = true
+	entry({ "admin", "services", "gullix", "service", "restart" },
+		post("service_restart")).leaf = true
+	entry({ "admin", "services", "gullix", "service", "autostart" },
+		post("service_autostart")).leaf = true
+
+	-- 防火墙规则（安装 / 卸载）
+	entry({ "admin", "services", "gullix", "firewall", "add" },
+		post("firewall_add")).leaf = true
+	entry({ "admin", "services", "gullix", "firewall", "remove" },
+		post("firewall_remove")).leaf = true
+
+	-- 设置保存
+	entry({ "admin", "services", "gullix", "settings", "save" },
+		post("settings_save")).leaf = true
 end
 
-local api = {}
-api.status = function()
-	local d = api_fetch("status") or { error = "core unreachable" }
-	json_response(d)
-end
-api.devices = function()
-	local d = api_fetch("devices") or { error = "core unreachable" }
-	json_response(d)
-end
-api.services = function()
-	local d = api_fetch("services") or { error = "core unreachable" }
-	json_response(d)
-end
-
--- service control: /admin/gullix/service/<start|stop|restart|toggle-autostart>
-local function service_action(action)
-	if not require_auth() then return end
-	local ok, err = pcall(function()
-		if action == "toggle-autostart" then
-			local cur = uci:get("gullix", "gullix", "enabled") or "0"
-			uci:set("gullix", "gullix", "enabled", (cur == "1") and "0" or "1")
-			uci:commit("gullix")
-			if cur == "1" then
-				sys.call("/etc/init.d/gullix disable >/dev/null 2>&1")
-			else
-				sys.call("/etc/init.d/gullix enable >/dev/null 2>&1")
-			end
-		else
-			sys.call(string.format("/etc/init.d/gullix %s >/dev/null 2>&1", action))
-		end
-	end)
-	http.redirect(luci.dispatcher.build_url("admin/gullix/status"))
-end
-
--- firewall include management (mirrors package post/pre-install scripts)
-local function firewall_action(action)
-	if not require_auth() then return end
-	local out, err
-	if action == "remove" then
-		out = sys.exec([[for s in $(uci show firewall 2>/dev/null | grep 'path=/etc/firewall.d/gullix.include' | cut -d. -f2); do uci delete firewall.$s; done; uci commit firewall; rm -f /etc/firewall.d/gullix.include; /etc/init.d/firewall reload 2>/dev/null]])
-	elseif action == "add" then
-		out = sys.exec([[uci -q del firewall.gullix; uci add firewall include >/dev/null 2>&1; uci set firewall.@include[-1].name='gullix'; uci set firewall.@include[-1].path='/etc/firewall.d/gullix.include'; uci set firewall.@include[-1].enabled='1'; uci commit firewall; /etc/init.d/firewall reload 2>/dev/null]])
-	end
-	http.redirect(luci.dispatcher.build_url("admin/gullix/settings"))
-end
-
-m = SimpleForm("gullix", "Gullix", "Gullix P2P network core control")
-m.sysauth = "root"
-m.sysauth_authenticator = "cbi"
-
--- pages
-entry({"admin", "gullix"}, call("gullix_status"), _("Gullix"), 60).dependent = false
-entry({"admin", "gullix", "status"}, call("gullix_status"), _("Dashboard"), 1)
-entry({"admin", "gullix", "devices"}, call("gullix_devices"), _("Devices"), 2)
-entry({"admin", "gullix", "services"}, call("gullix_services"), _("Services"), 3)
-entry({"admin", "gullix", "settings"}, cbi("gullix/settings"), _("Settings"), 4)
-
--- service control endpoints (buttons on dashboard)
-entry({"admin", "gullix", "service", "start"}, call("service_start"), _("Start"), 11)
-entry({"admin", "gullix", "service", "stop"}, call("service_stop"), _("Stop"), 12)
-entry({"admin", "gullix", "service", "restart"}, call("service_restart"), _("Restart"), 13)
-entry({"admin", "gullix", "service", "toggle-autostart"}, call("service_toggle_autostart"), _("Toggle Auto-start"), 14)
-
--- firewall include endpoints (buttons on settings)
-entry({"admin", "gullix", "firewall", "add"}, call("firewall_add"), _("Add Firewall Rules"), 21)
-entry({"admin", "gullix", "firewall", "remove"}, call("firewall_remove"), _("Remove Firewall Rules"), 22)
+-- ---------------------------------------------------------------------------
+-- 页面
+-- ---------------------------------------------------------------------------
 
 function gullix_status()
-	render_page("status")
+	local http = require "luci.http"
+
+	local status, err = api_get("status")
+	local devices = api_get("devices")
+	local services = api_get("services")
+
+	local scope = {
+		status = status or {},
+		devices = (devices and devices.items) or {},
+		services = (services and services.items) or {},
+		core_running = process_alive("gullix-core"),
+		bridge_running = process_alive("gullix-bridge"),
+		autostart = cfg_get("enabled", "0"),
+		firewall = firewall_installed(),
+		err = err,
+		base = BASE,
+	}
+
+	http.prepare_content("text/html")
+	require("luci.template").render("gullix/status", scope)
 end
 
 function gullix_devices()
-	render_page("devices")
+	local http = require "luci.http"
+
+	local devices, err = api_get("devices")
+
+	local scope = {
+		devices = (devices and devices.items) or {},
+		err = err,
+		base = BASE,
+	}
+
+	http.prepare_content("text/html")
+	require("luci.template").render("gullix/devices", scope)
 end
 
 function gullix_services()
-	render_page("services")
+	local http = require "luci.http"
+
+	local services, err = api_get("services")
+
+	local scope = {
+		services = (services and services.items) or {},
+		err = err,
+		base = BASE,
+	}
+
+	http.prepare_content("text/html")
+	require("luci.template").render("gullix/services", scope)
 end
 
-function service_start() service_action("start") end
-function service_stop() service_action("stop") end
-function service_restart() service_action("restart") end
-function service_toggle_autostart() service_action("toggle-autostart") end
-function firewall_add() firewall_action("add") end
-function firewall_remove() firewall_action("remove") end
+function gullix_settings()
+	local http = require "luci.http"
+
+	local scope = {
+		core_port = cfg_get("core_port", "9000"),
+		bridge_port = cfg_get("bridge_port", "8787"),
+		data_dir = cfg_get("data_dir", "/var/lib/gullix"),
+		portal_url = cfg_get("portal_url", "https://2t2t.top"),
+		log_level = cfg_get("log_level", "info"),
+		node_name = cfg_get("node_name", "openwrt"),
+		autostart = cfg_get("enabled", "0"),
+		firewall = firewall_installed(),
+		base = BASE,
+	}
+
+	http.prepare_content("text/html")
+	require("luci.template").render("gullix/settings", scope)
+end
+
+-- JSON 接口：给页面做自动刷新用
+function api_status()
+	local http = require "luci.http"
+	local json = require "luci.jsonc"
+
+	local status, err = api_get("status")
+	local payload = {
+		ok = (err == nil),
+		error = err,
+		status = status,
+		core_running = process_alive("gullix-core"),
+		bridge_running = process_alive("gullix-bridge"),
+		autostart = cfg_get("enabled", "0"),
+		firewall = firewall_installed(),
+		updated_at = os.date("%Y-%m-%dT%H:%M:%S"),
+	}
+
+	http.prepare_content("application/json")
+	http.write(json.stringify(payload))
+end
+
+-- ---------------------------------------------------------------------------
+-- 动作（全部 POST）
+-- ---------------------------------------------------------------------------
+
+local function service_cmd(action)
+	sh(string.format("%s %s >/dev/null 2>&1", INITD, action))
+	sh("sleep 2")
+	http_redirect(BASE .. "/status")
+end
+
+function service_start()   service_cmd("start") end
+function service_stop()    service_cmd("stop") end
+function service_restart() service_cmd("restart") end
+
+function service_autostart()
+	local http = require "luci.http"
+	local want = (http.formvalue("enabled") == "1") and "1" or "0"
+
+	cfg_set("enabled", want)
+	if want == "1" then
+		sh(INITD .. " enable >/dev/null 2>&1")
+	else
+		sh(INITD .. " disable >/dev/null 2>&1")
+	end
+	http_redirect(BASE .. "/status")
+end
+
+local function firewall(enable)
+	if enable then
+		sh(FWSCRIPT .. " add >/dev/null 2>&1")
+	else
+		sh(FWSCRIPT .. " remove >/dev/null 2>&1")
+	end
+	http_redirect(BASE .. "/status")
+end
+
+function firewall_add()    firewall(true) end
+function firewall_remove() firewall(false) end
+
+function settings_save()
+	local http = require "luci.http"
+
+	local numeric = { core_port = true, bridge_port = true }
+	local fields = { "core_port", "bridge_port", "data_dir", "portal_url", "log_level", "node_name" }
+
+	for _, f in ipairs(fields) do
+		local v = http.formvalue(f)
+		if v ~= nil and v ~= "" then
+			if numeric[f] then
+				local n = tonumber(v)
+				if n and n >= 1 and n <= 65535 then
+					cfg_set(f, tostring(n))
+				end
+			else
+				cfg_set(f, v)
+			end
+		end
+	end
+
+	local en = http.formvalue("enabled")
+	if en ~= nil then
+		cfg_set("enabled", (en == "1") and "1" or "0")
+	end
+
+	sh(INITD .. " restart >/dev/null 2>&1")
+	sh("sleep 2")
+	http_redirect(BASE .. "/settings")
+end
