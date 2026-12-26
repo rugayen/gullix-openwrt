@@ -37,11 +37,22 @@ gullix-openwrt/
 - 本项目为**纯原生 apk 包**：核心 + bridge 直接跑在路由器上（procd 托管），**不使用 Docker**。
 - OpenWrt 25.12 构建系统产出的包即 `.apk`，Makefile 格式与旧版一致，仅产物后缀不同。
 
-## 部署（路由器上）
+## 在线安装（一键）
+
+路由器上直接执行（自动识别架构 → 拉取最新发布 → apk 安装 → 自启 → 启动）：
 
 ```sh
-apk add gullix-core_26.4-1_<arch>.apk
-apk add luci-app-gullix_26.4-1_<arch>.apk
+curl -fsSL https://raw.githubusercontent.com/rugayen/gullix-openwrt/main/scripts/install.sh | sh
+```
+
+脚本逻辑：识别 `uname -m` 架构（x86_64→amd64 / aarch64→arm64 / armv*→arm / mips*→mips）→ 取 GitHub 最新 release tag（跟随上游）→ 下载 `gullix-bridge_<ver>-1_<arch>.apk` 与 `luci-app-gullix_<ver>-1_all.apk` → `apk add` → `uci set gullix.enabled='1'` + `init.d enable/start`。防火墙规则随 luci 包安装自动注册。
+
+## 部署（路由器上，手动）
+
+```sh
+# 版本号见最新 release tag（跟随上游），架构按路由器实际选择
+apk add gullix-bridge_<ver>-1_<arch>.apk
+apk add luci-app-gullix_<ver>-1_all.apk
 uci set gullix.@gullix[0].enabled='1'
 uci set gullix.@gullix[0].portal_url='https://2t2t.top'
 uci commit gullix
