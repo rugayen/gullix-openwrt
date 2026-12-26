@@ -86,9 +86,18 @@ done
 [ -f "$TESTROOT/etc/config/gullix" ]      || { echo "!! 缺少 UCI 配置" >&2; fail=1; }
 [ -f "$TESTROOT/etc/config/gullix.apk-new" ] && { echo "!! UCI 配置被当成新文件（.apk-new）" >&2; fail=1; }
 
-# 包内文件属主必须是 root:root
-badowner=$(find "$TESTROOT/etc" "$TESTROOT/usr" -user nobody 2>/dev/null | head -5 || true)
-[ -n "$badowner" ] && { echo "!! 包内文件属主不是 root：$badowner" >&2; fail=1; }
+# 包内文件属主必须是 root:root（uid 0），否则装到设备上会变成 nobody:nogroup
+for f in usr/bin/gullix-bridge usr/bin/gullix-core usr/bin/gullix-init \
+         etc/init.d/gullix etc/config/gullix \
+         usr/lib/lua/luci/controller/gullix.lua \
+         usr/lib/lua/luci/view/gullix/status.htm \
+         usr/share/gullix/firewall.sh \
+         usr/share/gullix/post-install usr/share/gullix/pre-deinstall; do
+	p="$TESTROOT/$f"
+	[ -e "$p" ] || continue
+	u=$(stat -c '%u' "$p" 2>/dev/null || echo "?")
+	[ "$u" = "0" ] || { echo "!! $f 属主不是 root（uid=$u）" >&2; fail=1; }
+done
 
 if [ "$fail" != 0 ]; then
 	echo "!! 校验未通过" >&2
