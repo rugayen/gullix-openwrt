@@ -55,7 +55,7 @@ LuCI 入口：**服务 → Gullix**（仪表盘 / 设备信任 / 服务共享 / 
 
 ## 构建（自动跟随上游）
 
-版本号**自动跟随上游** [Gullix-Development-Team/Gullix](https://github.com/Gullix-Development-Team/Gullix) 的最新 release tag（去 `v` 前缀作 pkgver），无需手动维护：GitHub Actions 每天 03:00 UTC 检查上游 + `workflow_dispatch` 手动触发，取上游版本 → 交叉编译 → 打 apk → 发布 Release（tag 与上游同名）。
+版本号**自动跟随上游** [Gullix-Development-Team/Gullix](https://github.com/Gullix-Development-Team/Gullix) 的最新 release tag（去 `v` 前缀作 pkgver），无需手动维护：GitHub Actions **每 2 小时**检查上游 + `workflow_dispatch` 手动触发，取上游版本 → 交叉编译 → 打 apk → 发布 Release（tag 与上游同名）。
 
 **不需要 OpenWrt SDK**。apk 包格式 = tar.gz + `.PKGINFO`（LuCI 包为 control + data 双段），手工构造即合法包（`apk add` 直接认，与 Alpine abuild、OpenWrt 构建系统产物同构）。SDK 唯一不可替代的场景是**为 OpenWrt 交叉编译原生代码**（musl libc / 内核头 / 工具链）；本项目的 bridge 是纯 Go 静态二进制（任意 Linux 上 `CGO_ENABLED=0 go build` 即得），LuCI 是纯 Lua 文件，都属"预编译文件 + 元数据"形态。
 
