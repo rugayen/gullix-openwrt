@@ -178,14 +178,14 @@ OpenWrt 25.12 / ImmortalWrt 25.12 的 LuCI 已换成 **ucode 内核**（LuCI 26.
   CI 从上游 release 的资产名里解析出产品版本（正则只匹配 `Gullix-<数字版本>-` 前缀，
   天然排除 `Gullix-node-` / `Gullix-TUI-` / `Gullix-Lighthouse-` / `Gullix-V3S-`），
   node 包版本同理解析；解析不到就退回 tag 版本，流水线不会卡死。
-- **发布出去的包文件名带上游产品版本号**（`r` + 版本）：
-  `gullix-bridge_r26.3.0_arm64.apk` / `luci-app-gullix_r26.3.0_all.apk`。
-  上游发新版后版本号自动跟着变（`r26.3.1` / `r26.4.1` / `r27.0` …），资产名与上游版本一一对应。
-  注意文件名里的 `r26.3.0` 是**产品版本前缀**，跟 apk 内部版本的**包修订号** `rN` 是两回事：
-  修订号只写在 apk 的**内部版本**里（`26.3.0-rN`），不写进文件名
-  ——修订号每次内容变化都会变，写进文件名会让「同一个版本的下载链接」不停失效。
-  apk 的内部版本仍然保留 `-rN`，所以升级判定、防火墙安装/卸载脚本全都照常工作
-  （把 `gullix-bridge_r26.3.0_arm64.apk` 改名成 `gullix-bridge_26.3.0-r580_arm64.apk` 后
+- **发布出去的包文件名直接用上游产品版本号**（不带任何前缀）：
+  `gullix-bridge_26.3.0_arm64.apk` / `luci-app-gullix_26.3.0_all.apk`。
+  上游发新版后版本号自动跟着变（`26.3.1` / `26.4.1` / `27.0` …），资产名与上游版本一一对应。
+  apk 的**内部版本**是 `26.3.0-rN`，其中的 `rN` 是**包修订号**（与上游版本无关）：
+  修订号只写在包内、不写进文件名 —— 修订号每次内容变化都会变，
+  写进文件名会让「同一个版本的下载链接」不停失效。
+  内部版本保留 `-rN`，所以升级判定、防火墙安装/卸载脚本全都照常工作
+  （把 `gullix-bridge_26.3.0_arm64.apk` 改名成 `gullix-bridge_26.3.0-r580_arm64.apk` 后
   `apk add` 依然认得出 `gullix-bridge-26.3.0-r580`）。
 - **LuCI 页面上的核心版本**显示为 `Gullix <上游产品版本> <平台架构>`，例如
   `Gullix 26.3.0 linux/arm64`。版本与平台在编译 bridge 时注入：
@@ -235,9 +235,9 @@ curl -fsSL https://raw.githubusercontent.com/rugayen/gullix-openwrt/main/scripts
 
 ```sh
 # 版本号见最新 release（跟随上游），架构按路由器实际选择
-# 包文件名带上游产品版本号 r<版本>，修订号 rN 在 apk 内部版本里
-apk add --allow-untrusted gullix-bridge_r<ver>_<arch>.apk
-apk add --allow-untrusted luci-app-gullix_r<ver>_all.apk
+# 包文件名直接用上游产品版本号（如 26.3.0），修订号 rN 只在 apk 内部版本里
+apk add --allow-untrusted gullix-bridge_<ver>_<arch>.apk
+apk add --allow-untrusted luci-app-gullix_<ver>_all.apk
 apk add --allow-untrusted luci-lua-runtime luci-compat   # LuCI 26.x 兼容层（精简固件需要）
 /usr/share/gullix/firewall.sh add                        # 同版本覆盖安装时 apk 不跑 post-install，手动补一次
 uci set gullix.@gullix[0].enabled='1'
@@ -263,7 +263,7 @@ LuCI 入口：**服务 → Gullix**（仪表盘 / 设备 / 服务 / 设置）。
 
 ```sh
 VER=26.3        # 上游 node 包版本（tag 去 v），用于下载 Gullix-node-<VER>-linux-<arch>.tar.gz
-PRODUCT_VER=26.3.0   # 上游产品完整版本，用于包名 r<版本>、apk 内部版本与页面显示
+PRODUCT_VER=26.3.0   # 上游产品完整版本，用于包名 <版本>、apk 内部版本与页面显示
 export ARCHS="amd64 arm64 armv7 x86"
 # 1) 交叉编译 bridge（注入版本与平台）
 for a in amd64 arm64; do

@@ -9,7 +9,7 @@
 #   VER           上游 node 包版本（tag 去 v），默认 26.3
 #                用于下载上游核心 Gullix-node-<VER>-linux-<arch>.tar.gz
 #   PRODUCT_VER   上游产品完整版本（如 26.3.0），默认等于 VER
-#                用于发布文件名（r<版本>）、apk 内部版本与页面展示
+#                用于发布文件名（<版本>）、apk 内部版本与页面展示
 #   PKG_RELEASE   包 release 号，默认按内容哈希派生
 #   ARCHS         架构列表（与上游 node 包命名一致），默认 "amd64 arm64 armv7 x86"
 #   UPSTREAM_TAG  上游 release tag，默认 v$VER
@@ -82,20 +82,22 @@ fi
 [ -x "$APK_BIN" ] || { echo "!! APK_BIN 不可执行：$APK_BIN" >&2; exit 1; }
 
 PKGVER="$PRODUCT_VER-r$PKG_RELEASE"   # apk 版本格式：数字.数字[.数字]-r数字（26.3.0-r1）
-# 发布用的文件名带产品版本号（r<版本>），例如 gullix-bridge_r26.3.0_amd64.apk。
-# 上游发新版后这里的版本号自动跟着变（r26.3.1 / r26.4.1 / r27.0 ...）。
-# 注意：这里的 r 是「产品版本前缀」，不是 apk 的包修订号；
-# 包修订号 rN 只写在 apk 的内部版本里（26.3.0-rN），内容不变就不变。
-FILEVER="r$PRODUCT_VER"
+# 发布用的文件名直接用上游产品版本号，例如 gullix-bridge_26.3.0_amd64.apk。
+# 上游发新版后这里的版本号自动跟着变（26.3.1 / 26.4.1 / 27.0 ...）。
+# 注意区分两个 r：
+#   文件名里没有 r，写的是纯上游版本号（26.3.0）；
+#   apk 内部版本里的 -rN 是「包修订号」，与上游版本无关，只写在包内、不进文件名
+#   （修订号每次内容变化都会变，写进文件名会让「同一个版本的下载链接」不停失效）。
+FILEVER="$PRODUCT_VER"
 UPSTREAM_URL="https://github.com/$UPSTREAM_REPO/releases/download/$UPSTREAM_TAG"
 
 mkdir -p "$OUT" "$WORK"
 
-# 供 CI 读取的修订号（发布文件名带产品版本 r26.3.0，不带修订号 rN；
+# 供 CI 读取的修订号（发布文件名用产品版本 26.3.0，不带修订号 rN；
 # 修订号只在这里与 apk 内部版本里）
 printf 'PKG_RELEASE=%s\n' "$PKG_RELEASE" > "$WORK/pkgrel"
 printf 'PRODUCT_VER=%s\n' "$PRODUCT_VER" >> "$WORK/pkgrel"
-echo "==> 上游产品版本：$PRODUCT_VER（发布文件名用 r$PRODUCT_VER）"
+echo "==> 上游产品版本：$PRODUCT_VER（发布文件名用 $PRODUCT_VER）"
 
 # 包内文件的属主必须归 root:root，否则装到设备上会变成 nobody:nogroup
 # （apk v3 的 ADB 格式会记录文件 uid/gid；CI 上以 runner 身份打包时会记成 runner）

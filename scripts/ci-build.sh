@@ -14,7 +14,7 @@
 set -e
 
 VER="${VER:-26.3}"
-# 上游产品完整版本（如 26.3.0）：用于发布文件名 r<版本> 与 apk 内部版本
+# 上游产品完整版本（如 26.3.0）：用于发布文件名 <版本> 与 apk 内部版本
 PRODUCT_VER="${PRODUCT_VER:-$VER}"
 ARCHS="${ARCHS:-amd64 arm64 armv7 x86}"
 OUT="${OUT:-release}"

@@ -62,7 +62,7 @@ jobs:
           #    上游同时存在两套版本号，不能混用：
           #      tag / node 包版本   v26.3  ->  Gullix-node-26.3-linux-arm64.tar.gz
           #      产品完整版本        26.3.0 ->  Gullix-26.3.0-linux-amd64.tar.gz
-          #    发布文件名与页面展示用产品完整版本（r26.3.0），
+          #    发布文件名与页面展示用产品完整版本（26.3.0），
           #    下载核心二进制用 node 包版本（26.3）。
           #
           #    只匹配 "Gullix-<数字版本>-" 前缀，
@@ -92,7 +92,7 @@ jobs:
           [ -n "$NODE_VER" ] || NODE_VER="$VER"
           echo "product_version=$PRODUCT_VER" >> "$GITHUB_OUTPUT"
           echo "node_version=$NODE_VER" >> "$GITHUB_OUTPUT"
-          echo "上游产品版本：$PRODUCT_VER（发布文件名 r$PRODUCT_VER）；核心 node 包版本：$NODE_VER"
+          echo "上游产品版本：$PRODUCT_VER（发布文件名 $PRODUCT_VER）；核心 node 包版本：$NODE_VER"
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -139,8 +139,8 @@ jobs:
           #   1) release body 末尾的 "包修订号：rN" 标记（主来源）
           #   2) 旧格式资产文件名里的 -rN（如 gullix-bridge_26.3-r580_arm64.apk）
           #      ——过渡期兜底，避免旧 Release 没有标记时把修订号从 580 降下来。
-          #      新命名（gullix-bridge_r26.3.0_arm64.apk）里的 r 是产品版本前缀，
-          #      不是修订号，故不参与匹配（正则要求 "-r"）。
+          #      当前命名（gullix-bridge_26.3.0_arm64.apk）文件名里没有 r，
+          #      不可能误匹配（正则要求 "-r"）。
           PREV=0
           REL=$(curl -sS --retry 3 --retry-all-errors \
             "https://api.github.com/repos/${{ github.repository }}/releases/tags/${{ steps.up.outputs.tag }}" \
@@ -177,16 +177,18 @@ jobs:
           ./scripts/ci-build.sh
           ls -l release/
           # 包修订号只写进 apk 内部版本，文件名不带
+          # （文件名现在是纯上游版本号 26.3.0，里面没有 r，
+          #   已无法靠文件名反推修订号，只能从 .build/pkgrel 读）
           PKGREL=$(grep -o 'PKG_RELEASE=[0-9]*' .build/pkgrel 2>/dev/null | cut -d= -f2 | head -1)
-          [ -n "$PKGREL" ] || PKGREL=$(ls release/ | sed -n 's/.*-\(r[0-9][0-9]*\)_.*/\1/p' | head -1)
+          [ -n "$PKGREL" ] || { echo "::error::未读到包修订号（.build/pkgrel 缺失）"; exit 1; }
           echo "pkgrel=$PKGREL" >> "$GITHUB_OUTPUT"
           echo "包修订号：r$PKGREL（仅写入 apk 内部版本，文件名不带）"
-          # 产物名必须带上上游产品版本（r26.3.0），否则与用户预期不一致
-          ls release/ | grep -q "gullix-bridge_r${PRODUCT_VER}_" \
-            || { echo "::error::产物名缺少产品版本 r${PRODUCT_VER}"; exit 1; }
-          ls release/ | grep -q "luci-app-gullix_r${PRODUCT_VER}_all.apk" \
-            || { echo "::error::luci 包名缺少产品版本 r${PRODUCT_VER}"; exit 1; }
-          echo "产物命名：gullix-bridge_r${PRODUCT_VER}_<arch>.apk / luci-app-gullix_r${PRODUCT_VER}_all.apk"
+          # 产物名必须带上上游产品版本（26.3.0），否则与用户预期不一致
+          ls release/ | grep -qF "gullix-bridge_${PRODUCT_VER}_" \
+            || { echo "::error::产物名缺少产品版本 ${PRODUCT_VER}"; exit 1; }
+          ls release/ | grep -qF "luci-app-gullix_${PRODUCT_VER}_all.apk" \
+            || { echo "::error::luci 包名缺少产品版本 ${PRODUCT_VER}"; exit 1; }
+          echo "产物命名：gullix-bridge_${PRODUCT_VER}_<arch>.apk / luci-app-gullix_${PRODUCT_VER}_all.apk"
 
       - name: Verify release assets carry no activation key
         run: |
@@ -223,7 +225,8 @@ jobs:
       - name: Clean stale assets
         run: |
           set -e
-          # 删掉旧版本遗留的资产（如 gullix-bridge_26.3-1_*.apk），避免用户下到旧格式包
+          # 删掉旧版本遗留的资产（如 gullix-bridge_r26.3.0_*.apk / gullix-bridge_26.3_*.apk），
+          # 避免用户下到旧格式包
           REL=$(curl -sS --retry 3 --retry-all-errors \
             "https://api.github.com/repos/${{ github.repository }}/releases/tags/${{ steps.up.outputs.tag }}" \
             -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" -H "Accept: application/vnd.github+json")
@@ -266,8 +269,8 @@ jobs:
             ### 手动安装
 
             ```sh
-            apk add --allow-untrusted gullix-bridge_r${{ steps.up.outputs.product_version }}_<arch>.apk
-            apk add --allow-untrusted luci-app-gullix_r${{ steps.up.outputs.product_version }}_all.apk
+            apk add --allow-untrusted gullix-bridge_${{ steps.up.outputs.product_version }}_<arch>.apk
+            apk add --allow-untrusted luci-app-gullix_${{ steps.up.outputs.product_version }}_all.apk
             /etc/init.d/gullix enable
             /etc/init.d/gullix start
             ```
@@ -276,21 +279,19 @@ jobs:
 
             ### 包命名规则
 
-            发布文件名带**上游产品版本号**（`r` + 版本）：
+            发布文件名直接用**上游产品版本号**（不带任何前缀）：
 
-            - `gullix-bridge_r${{ steps.up.outputs.product_version }}_<arch>.apk`
-            - `luci-app-gullix_r${{ steps.up.outputs.product_version }}_all.apk`
+            - `gullix-bridge_${{ steps.up.outputs.product_version }}_<arch>.apk`
+            - `luci-app-gullix_${{ steps.up.outputs.product_version }}_all.apk`
 
-            上游发新版后版本号自动跟着变（`r26.3.1` / `r26.4.1` / `r27.0` …），
+            上游发新版后版本号自动跟着变（`26.3.1` / `26.4.1` / `27.0` …），
             资产名与上游版本一一对应。
 
-            注意区分两个 `r`：
-
-            - 文件名里的 `r26.3.0` 是**产品版本前缀**；
-            - apk **内部版本**里的 `rN` 是**包修订号**（`${{ steps.up.outputs.product_version }}-rN`），
-              只写进包内、不进文件名：内容不变则修订号不变，内容变了才会变
-              （这样 apk 才会把它当升级，正常执行包内的防火墙安装/卸载脚本）。
-            - 修订号只增不减，安装时不会被显示成 `Downgrading`。
+            apk **内部版本**为 `${{ steps.up.outputs.product_version }}-rN`，
+            其中的 `rN` 是**包修订号**（不是上游版本），只写进包内、不进文件名：
+            内容不变则修订号不变，内容变了才会变
+            （这样 apk 才会把它当升级，正常执行包内的防火墙安装/卸载脚本）。
+            修订号只增不减，安装时不会被显示成 `Downgrading`。
 
             包修订号：r${{ steps.build.outputs.pkgrel }}
 
