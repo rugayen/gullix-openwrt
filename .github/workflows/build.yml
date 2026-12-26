@@ -99,8 +99,23 @@ jobs:
           name: gullix-openwrt-apks
           path: release/*.apk
 
+      - name: Check if release tag already exists
+        id: chk
+        run: |
+          set -e
+          TAG="v${{ steps.up.outputs.version }}"
+          CODE=$(curl -sS -o /dev/null -w "%{http_code}" \
+            https://api.github.com/repos/${{ github.repository }}/releases/tags/$TAG)
+          if [ "$CODE" = "200" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "release $TAG already published, skipping publish"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Publish release tracking upstream tag
         uses: softprops/action-gh-release@v2
+        if: steps.chk.outputs.exists == 'false'
         with:
           files: release/*.apk
           tag_name: v${{ steps.up.outputs.version }}
