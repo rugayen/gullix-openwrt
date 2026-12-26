@@ -2,9 +2,9 @@
 # ============================================================================
 # 用「OpenWrt 25.12 官方自带的 apk」校验 .apk 包是否真机能装
 #
-# 做法：下载 OpenWrt 25.12 x86/64 rootfs，取出里面的 /usr/bin/apk
-#       （apk-tools 3.0.5，musl 动态链接，用它自带的 ld-musl 跑），
-#       然后把待测包装进一个空 root 里 add 一遍，能装上才算合格。
+# 做法：下载 OpenWrt 25.12 x86/64 rootfs（真实文件系统 + 真实 apk 数据库），
+#       从里面取出 /usr/bin/apk（apk-tools 3.0.5，musl 动态链接，用它自带的
+#       ld-musl 运行），然后把待测包装进这个 root 里 add 一遍，装得上才算合格。
 #
 # 环境变量:
 #   OW_VER    OpenWrt 版本，默认 25.12.7
@@ -25,9 +25,9 @@ mkdir -p "$WORK"
 
 RFS="$WORK/rootfs"
 if [ ! -x "$RFS/usr/bin/apk" ]; then
-	echo "==> 下载 OpenWrt $OW_VER ($OW_TARGET) rootfs（约 5MB，用于取官方 apk）"
+	echo "==> 下载 OpenWrt $OW_VER ($OW_TARGET) rootfs（约 5MB，取官方 apk 与真实 db）"
 	rm -rf "$RFS"; mkdir -p "$RFS"
-	# 目录名是 x86/64，但文件名里是 x86-64
+	# 目录名是 x86/64，但压缩包名里是 x86-64
 	OW_TARGET_FILE=$(echo "$OW_TARGET" | tr '/' '-')
 	curl -fsSL --retry 3 --retry-all-errors \
 		"https://downloads.openwrt.org/releases/$OW_VER/targets/$OW_TARGET/openwrt-$OW_VER-$OW_TARGET_FILE-rootfs.tar.gz" \
@@ -48,11 +48,8 @@ owapk() {
 echo "==> OpenWrt 官方 apk 版本："
 owapk --version
 
-TESTROOT="$WORK/testroot"
-rm -rf "$TESTROOT"
-mkdir -p "$TESTROOT/etc/apk"
-[ -f "$RFS/etc/apk/arch" ] && cp "$RFS/etc/apk/arch" "$TESTROOT/etc/apk/arch"
-
+# 直接把官方 rootfs 当测试 root：db / world / keys 都是真实设备上的那一份
+TESTROOT="$RFS"
 fail=0
 for f in "$OUT"/*.apk; do
 	[ -f "$f" ] || continue
@@ -65,14 +62,15 @@ for f in "$OUT"/*.apk; do
 	fi
 done
 
-echo "==> 已安装包列表："
-owapk --root "$TESTROOT" --no-network --force-no-chroot info || true
+echo "==> 已安装包列表（gullix 相关）："
+owapk --root "$TESTROOT" --no-network --force-no-chroot info 2>/dev/null | grep -i gullix || \
+	owapk --root "$TESTROOT" --no-network --force-no-chroot info || true
 
 for p in gullix-bridge luci-app-gullix; do
 	if owapk --root "$TESTROOT" --no-network --force-no-chroot info -e "$p" >/dev/null 2>&1; then
-		echo "==> $p 已装入测试 root"
+		echo "==> $p 已装入 OpenWrt rootfs"
 	else
-		echo "!! $p 未装入测试 root" >&2
+		echo "!! $p 未装入 OpenWrt rootfs" >&2
 		fail=1
 	fi
 done
@@ -81,6 +79,8 @@ done
 [ -x "$TESTROOT/usr/bin/gullix-core" ]   || { echo "!! 缺少 /usr/bin/gullix-core" >&2; fail=1; }
 [ -f "$TESTROOT/usr/lib/lua/luci/controller/gullix.lua" ] || { echo "!! 缺少 LuCI 控制器" >&2; fail=1; }
 [ -f "$TESTROOT/etc/init.d/gullix" ]      || { echo "!! 缺少 init 脚本" >&2; fail=1; }
+[ -f "$TESTROOT/etc/config/gullix" ]      || { echo "!! 缺少 UCI 配置" >&2; fail=1; }
+[ -f "$TESTROOT/etc/firewall.d/gullix.include" ] || { echo "!! 缺少防火墙 include" >&2; fail=1; }
 
 if [ "$fail" != 0 ]; then
 	echo "!! 校验未通过" >&2
