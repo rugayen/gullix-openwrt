@@ -363,6 +363,14 @@ function index()
 	-- 节点名称（写入 core.ini）
 	entry({ "admin", "services", "gullix", "node", "name" },
 		post("node_rename")).leaf = true
+
+	-- 服务发布 / 停止 / 删除
+	entry({ "admin", "services", "gullix", "service", "publish" },
+		post("service_publish")).leaf = true
+	entry({ "admin", "services", "gullix", "service", "stop" },
+		post("service_stop")).leaf = true
+	entry({ "admin", "services", "gullix", "service", "delete" },
+		post("service_delete")).leaf = true
 end
 
 -- ---------------------------------------------------------------------------
@@ -713,4 +721,76 @@ function account_deactivate()
 
 	http_redirect_msg(BASE .. "/settings", MSG_OK,
 		string.format("已退出并解绑账号 %s，本机不再与该账号关联", data.username or "未知"))
+end
+
+-- ---------------------------------------------------------------------------
+-- 服务发布 / 停止 / 删除
+-- ---------------------------------------------------------------------------
+
+function service_publish()
+	local http = require "luci.http"
+	local forward_name = http.formvalue("forward_name"):gsub("^%s+", ""):gsub("%s+$", "")
+	local listen_addr = http.formvalue("listen_addr"):gsub("^%s+", ""):gsub("%s+$", "")
+	local target_name = http.formvalue("target_name"):gsub("^%s+", ""):gsub("%s+$", "")
+	local notice = http.formvalue("notice"):gsub("^%s+", ""):gsub("%s+$", "")
+
+	if forward_name == "" or listen_addr == "" then
+		http_redirect_msg(BASE .. "/services", MSG_ERR, "服务名与监听地址不能为空")
+		return
+	end
+
+	local body = string.format(
+		'{"forward_name":"%s","listen_addr":"%s","target_name":"%s","notice":"%s"}',
+		luci.jsonc.stringify(forward_name),
+		luci.jsonc.stringify(listen_addr),
+		luci.jsonc.stringify(target_name),
+		luci.jsonc.stringify(notice))
+
+	local data, err = api_post("services/publish", body, 30)
+	if not data then
+		http_redirect_msg(BASE .. "/services", MSG_ERR, err or "发布失败")
+		return
+	end
+	http_redirect_msg(BASE .. "/services", MSG_OK, "服务「" .. forward_name .. "」已发布")
+end
+
+function service_stop()
+	local http = require "luci.http"
+	local info_name = http.formvalue("info_name"):gsub("^%s+", ""):gsub("%s+$", "")
+	local forward_name = http.formvalue("forward_name"):gsub("^%s+", ""):gsub("%s+$", "")
+
+	if info_name == "" or forward_name == "" then
+		http_redirect_msg(BASE .. "/services", MSG_ERR, "服务标识不能为空")
+		return
+	end
+
+	local body = string.format(
+		'{"info_name":"%s","forward_name":"%s"}',
+		luci.jsonc.stringify(info_name),
+		luci.jsonc.stringify(forward_name))
+
+	local data, err = api_post("services/stop", body, 30)
+	if not data then
+		http_redirect_msg(BASE .. "/services", MSG_ERR, err or "停止失败")
+		return
+	end
+	http_redirect_msg(BASE .. "/services", MSG_OK, "服务「" .. forward_name .. "」已停止")
+end
+
+function service_delete()
+	local http = require "luci.http"
+	local forward_name = http.formvalue("forward_name"):gsub("^%s+", ""):gsub("%s+$", "")
+
+	if forward_name == "" then
+		http_redirect_msg(BASE .. "/services", MSG_ERR, "服务名不能为空")
+		return
+	end
+
+	local body = string.format('{"forward_name":"%s"}', luci.jsonc.stringify(forward_name))
+	local data, err = api_post("services/delete", body, 30)
+	if not data then
+		http_redirect_msg(BASE .. "/services", MSG_ERR, err or "删除失败")
+		return
+	end
+	http_redirect_msg(BASE .. "/services", MSG_OK, "服务「" .. forward_name .. "」已删除")
 end

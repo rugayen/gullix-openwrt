@@ -26,6 +26,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -274,6 +275,7 @@ type deviceList struct {
 
 type serviceItem struct {
 	Name      string `json:"name"`
+	InfoName  string `json:"info_name"`
 	Proto     string `json:"proto"`
 	Local     string `json:"local_addr"`
 	Remote    string `json:"remote"`
@@ -508,6 +510,7 @@ func (s *server) handleServices(w http.ResponseWriter, _ *http.Request) {
 			}
 			out.Items = append(out.Items, serviceItem{
 				Name:      fwd.Name,
+				InfoName:  fwd.Name,
 				Proto:     fwd.Proto,
 				Local:     fwd.LAddr,
 				Remote:    remote,
@@ -519,6 +522,141 @@ func (s *server) handleServices(w http.ResponseWriter, _ *http.Request) {
 		}
 	}
 	writeJSON(w, out)
+}
+
+// ---------------------------------------------------------------------------
+// 服务发布 / 停止 / 删除
+// ---------------------------------------------------------------------------
+
+type serviceActionRequest struct {
+	TargetName  string `json:"target_name"`
+	ForwardName string `json:"forward_name"`
+	InfoName    string `json:"info_name"`
+	ListenAddr  string `json:"listen_addr"`
+	Proto       string `json:"proto"`
+	Ports       string `json:"ports"`
+	Notice      string `json:"notice"`
+	IP          string `json:"ip"`
+}
+
+// handleServicePublish 发布一个本地服务（OpenForward）。
+//
+// 上游 proto: OpenForward(TargetName, ForwardName, ListenAddr) -> BaseResponse
+// TargetName 是目标设备名（或公钥），ForwardName 是服务名，ListenAddr 是本机监听地址。
+func (s *server) handleServicePublish(w http.ResponseWriter, r *http.Request) {
+	var req serviceActionRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, errors.New("请求格式无效"))
+		return
+	}
+	if req.ForwardName == "" || req.ListenAddr == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("服务名与监听地址不能为空"))
+		return
+	}
+
+	cl, err := s.client.client()
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	ctx, cancel := s.callContext()
+	defer cancel()
+
+	resp, err := cl.OpenForward(ctx, &pb.OpenForwardRequest{
+		TargetName:  req.TargetName,
+		ForwardName: req.ForwardName,
+		ListenAddr:  req.ListenAddr,
+	})
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, fmt.Errorf("OpenForward: %w", err))
+		return
+	}
+	if resp == nil || !resp.Success {
+		msg := "服务发布失败"
+		if resp != nil && resp.Message != "" {
+			msg = resp.Message
+		}
+		writeErr(w, http.StatusBadGateway, errors.New(msg))
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true, "message": "服务已发布"})
+}
+
+// handleServiceStop 停止一个已发布的服务（StopOnForwardServer）。
+func (s *server) handleServiceStop(w http.ResponseWriter, r *http.Request) {
+	var req serviceActionRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, errors.New("请求格式无效"))
+		return
+	}
+	if req.InfoName == "" || req.ForwardName == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("服务标识不能为空"))
+		return
+	}
+
+	cl, err := s.client.client()
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	ctx, cancel := s.callContext()
+	defer cancel()
+
+	resp, err := cl.StopOnForwardServer(ctx, &pb.StopOnForwardServerRequest{
+		InfoName:    req.InfoName,
+		ForwardName: req.ForwardName,
+	})
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, fmt.Errorf("StopOnForwardServer: %w", err))
+		return
+	}
+	if resp == nil || !resp.Success {
+		msg := "停止服务失败"
+		if resp != nil && resp.Message != "" {
+			msg = resp.Message
+		}
+		writeErr(w, http.StatusBadGateway, errors.New(msg))
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true, "message": "服务已停止"})
+}
+
+// handleServiceDelete 删除一个已发布的服务（DeleteForwardServer）。
+func (s *server) handleServiceDelete(w http.ResponseWriter, r *http.Request) {
+	var req serviceActionRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, errors.New("请求格式无效"))
+		return
+	}
+	if req.ForwardName == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("服务名不能为空"))
+		return
+	}
+
+	cl, err := s.client.client()
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	ctx, cancel := s.callContext()
+	defer cancel()
+
+	resp, err := cl.DeleteForward(ctx, &pb.DeleteForwardServerRequest{
+		ForwardName: []string{req.ForwardName},
+	})
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, fmt.Errorf("DeleteForward: %w", err))
+		return
+	}
+	if resp == nil || !resp.Success {
+		msg := "删除服务失败"
+		if resp != nil && resp.Message != "" {
+			msg = resp.Message
+		}
+		writeErr(w, http.StatusBadGateway, errors.New(msg))
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true, "message": "服务已删除"})
 }
 
 func (s *server) handleConfig(w http.ResponseWriter, _ *http.Request) {
@@ -566,6 +704,9 @@ func main() {
 	mux.HandleFunc("/api/status", srv.handleStatus)
 	mux.HandleFunc("/api/devices", srv.handleDevices)
 	mux.HandleFunc("/api/services", srv.handleServices)
+	mux.HandleFunc("/api/services/publish", srv.handleServicePublish)
+	mux.HandleFunc("/api/services/stop", srv.handleServiceStop)
+	mux.HandleFunc("/api/services/delete", srv.handleServiceDelete)
 	mux.HandleFunc("/api/config", srv.handleConfig)
 	mux.HandleFunc("/api/version", srv.handleVersion)
 

@@ -86,10 +86,58 @@
 					</div>
 					<div class="act">
 						<span class="gx-pill ok"><i></i><%= s.dir %></span>
+						<form method="post" action="<%= url(base .. "/service/stop") %>" style="display:inline">
+							<input type="hidden" name="token" value="<%= token %>" />
+							<input type="hidden" name="info_name" value="<%= pcdata(s.info_name or s.name) %>" />
+							<input type="hidden" name="forward_name" value="<%= pcdata(s.name) %>" />
+							<button class="gx-btn sm" type="submit"><svg><use href="#gx-i-stop"></use></svg>停止</button>
+						</form>
+						<form method="post" action="<%= url(base .. "/service/delete") %>" style="display:inline">
+							<input type="hidden" name="token" value="<%= token %>" />
+							<input type="hidden" name="forward_name" value="<%= pcdata(s.name) %>" />
+							<button class="gx-btn sm danger" type="submit"><svg><use href="#gx-i-dash"></use></svg>删除</button>
+						</form>
 					</div>
 				</div>
 			<% end %>
 		<% end %>
+	</div>
+
+	<%# ---- 发布新服务 ---- %>
+	<div class="gx-card">
+		<div class="gx-sect">发布新服务</div>
+		<form method="post" action="<%= url(base .. "/service/publish") %>">
+			<input type="hidden" name="token" value="<%= token %>" />
+			<div class="gx-field">
+				<label for="svc-name">服务名</label>
+				<input type="text" id="svc-name" name="forward_name"
+					placeholder="例如 SSH / Web / 游戏服务器"
+					style="font-size:12px" />
+			</div>
+			<div class="gx-field">
+				<label for="svc-listen">本机监听地址</label>
+				<input type="text" id="svc-listen" name="listen_addr"
+					placeholder="127.0.0.1:22 或 0.0.0.0:8080"
+					style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px" />
+				<div class="hint">本机上正在运行的服务地址，例如 SSH 填 127.0.0.1:22，Web 填 0.0.0.0:8080</div>
+			</div>
+			<div class="gx-field">
+				<label for="svc-target">目标设备（可选）</label>
+				<input type="text" id="svc-target" name="target_name"
+					placeholder="留空则对全部已连接设备可见"
+					style="font-size:12px" />
+				<div class="hint">填设备名或公钥前缀可限定只有该设备能访问；留空则所有已连接设备都能访问</div>
+			</div>
+			<div class="gx-field">
+				<label for="svc-notice">备注（可选）</label>
+				<input type="text" id="svc-notice" name="notice"
+					placeholder="例如「家庭 SSH 入口」"
+					style="font-size:12px" />
+			</div>
+			<div class="gx-btnrow" style="margin-top:14px">
+				<button class="gx-btn primary" type="submit"><svg><use href="#gx-i-plus"></use></svg>发布服务</button>
+			</div>
+		</form>
 	</div>
 
 	<div class="gx-info" style="margin-top:18px">

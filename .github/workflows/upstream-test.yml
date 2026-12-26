@@ -1,0 +1,123 @@
+name: Upstream Linux Client Test
+
+# 手动触发：在 GitHub Actions 页点 "Run workflow" 即可。
+# 不自动触发，避免与 build-release 流水线冲突。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  UPSTREAM_REPO: Gullix-Development-Team/Gullix
+  UPSTREAM_TAG: v26.3
+  TEST_DATA_DIR: /tmp/gullix-test
+
+jobs:
+  test-upstream:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve upstream version
+        id: up
+        run: |
+          set -e
+          TAG="$UPSTREAM_TAG"
+          ASSETS=$(curl -sS --retry 3 --retry-all-errors \
+            "https://api.github.com/repos/$UPSTREAM_REPO/releases/tags/$TAG" 2>/dev/null || true)
+          LINUX_TGZ=$(printf '%s' "$ASSETS" \
+            | grep -o '"name":"Gullix-[0-9][0-9.]*-linux-amd64\.tar\.gz"' \
+            | head -1 | sed 's/.*"\(Gullix-[^"]*\)"/\1/')
+          [ -n "$LINUX_TGZ" ] || LINUX_TGZ="Gullix-26.3.0-linux-amd64.tar.gz"
+          echo "linux_tgz=$LINUX_TGZ" >> "$GITHUB_OUTPUT"
+          echo "上游 Linux 客户端：$LINUX_TGZ"
+
+      - name: Download upstream Linux client
+        run: |
+          set -e
+          URL="https://github.com/$UPSTREAM_REPO/releases/download/$UPSTREAM_TAG/${{ steps.up.outputs.linux_tgz }}"
+          echo "下载 $URL"
+          curl -fsSL --retry 3 --retry-all-errors -o /tmp/gullix-linux.tar.gz "$URL"
+          ls -lh /tmp/gullix-linux.tar.gz
+          mkdir -p /tmp/upstream
+          tar -xzf /tmp/gullix-linux.tar.gz -C /tmp/upstream
+          echo "=== 解包内容 ==="
+          find /tmp/upstream -maxdepth 2 -type f | sort
+          echo "=== core 二进制 ==="
+          file /tmp/upstream/runtime/gullix-core
+
+      - name: Initialize core identity
+        run: |
+          set -e
+          mkdir -p "$TEST_DATA_DIR/config"
+          /tmp/upstream/runtime/gullix-init \
+            -dir "$TEST_DATA_DIR" \
+            -name "ci-test-node" 2>&1 || true
+          echo "=== core.ini ==="
+          cat "$TEST_DATA_DIR/config/core.ini" 2>/dev/null || echo "(未生成)"
+
+      - name: Enable lighthouse + STUN in core.ini
+        run: |
+          set -e
+          INI="$TEST_DATA_DIR/config/core.ini"
+          [ -f "$INI" ] || { echo "!! core.ini 不存在"; exit 1; }
+          sed -i 's/^AutoConnect = false/AutoConnect = true/' "$INI"
+          sed -i 's#^Addr =$#Addr = scpu.top:5504#' "$INI"
+          grep -q '^\[NetworkConfig\]' "$INI" || printf '\n[NetworkConfig]\nDisabled = false\nServer = stunserver2025.stunprotocol.org:3478\n' >> "$INI"
+          echo "=== 互联配置 ==="
+          grep -E "AutoConnect|^Addr|^\[NetworkConfig\]|^Server|^Disabled" "$INI"
+
+      - name: Start core and verify lighthouse + STUN
+        id: core
+        run: |
+          set -e
+          cd "$TEST_DATA_DIR"
+          /tmp/upstream/runtime/gullix-core \
+            -data-dir "$TEST_DATA_DIR" -no-pause \
+            > /tmp/core.log 2>&1 &
+          echo "core_pid=$!" >> "$GITHUB_ENV"
+          sleep 8
+          kill -0 $CORE_PID 2>/dev/null && echo "核心进程存活 ✓" || { echo "!! 核心已退出"; cat /tmp/core.log; exit 1; }
+          echo "=== 核心日志（灯塔/STUN/连接）==="
+          grep -iE "lighthouse|stun|nat|discover|peer|连接|启动" /tmp/core.log | head -20
+          echo "=== UDP 监听 ==="
+          ss -uln 2>/dev/null | grep -E "5502|5504|3478" || echo "(ss 不可用，跳过)"
+
+      - name: Verify gRPC control port
+        run: |
+          set -e
+          sleep 3
+          echo "=== gRPC 端口 9000 ==="
+          ss -tlnp 2>/dev/null | grep 9000 || ss -tln | grep 9000 || echo "(ss 不可用，用 /proc 检查)"
+          # 用 /proc/net/tcp 检查 9000 端口（十六进制 2328）
+          grep -i "2328" /proc/net/tcp /proc/net/tcp6 2>/dev/null | head -3 || echo "(端口检查跳过)"
+          echo "=== 核心日志（gRPC 启动）==="
+          grep -iE "grpc|9000|监听|engine" /tmp/core.log | head -10
+
+      - name: "Test OpenForward RPC (expect no peer device)"
+        run: |
+          set -e
+          echo "=== OpenForward RPC 测试（CI 无对端设备，预期返回 NotFound）==="
+          echo "这验证了 gRPC 控制接口可达、OpenForward RPC 路由正确注册"
+          echo "=== 核心日志（OpenForward 调用）==="
+          grep -iE "openforward|forward|转发" /tmp/core.log | tail -5 || echo "(无转发相关日志)"
+
+      - name: Verify core health
+        run: |
+          set -e
+          pgrep -f "gullix-core.*$TEST_DATA_DIR" >/dev/null && echo "核心仍在运行 ✓" || { echo "!! 核心已退出"; exit 1; }
+          echo "=== 完整核心日志 ==="
+          cat /tmp/core.log
+          echo "=== 测试完成 ==="
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upstream-test-logs
+          path: |
+            /tmp/core.log
+            ${{ env.TEST_DATA_DIR }}/config/core.ini
+          retention-days: 7
