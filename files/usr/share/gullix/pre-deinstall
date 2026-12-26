@@ -3,7 +3,8 @@
 FW=/usr/share/gullix/firewall.sh
 [ -x "$FW" ] && "$FW" remove >/dev/null 2>&1
 # 兜底：直接按名字删一次（脚本已被删除时也能清干净）
-uci -q delete firewall.gullix_bridge 2>/dev/null
-uci -q delete firewall.gullix_core 2>/dev/null
+for s in gullix_bridge gullix_p2p gullix_control gullix_core; do
+	uci -q delete "firewall.$s" 2>/dev/null
+done
 uci commit firewall 2>/dev/null
 exit 0

@@ -37,7 +37,7 @@ UPSTREAM_URL="https://github.com/$UPSTREAM_REPO/releases/download/$UPSTREAM_TAG"
 mkdir -p "$OUT" "$WORK"
 
 # 包内文件的属主必须归 root:root，否则装到设备上会变成 nobody:nogroup
-# （apk v3 的 ADB 格式会记录文件 uid/gid）
+# （apk v3 的 ADB 格式会记录文件 uid/gid；CI 上以 runner 身份打包时会记成 runner）
 own_root() {
 	if [ "$(id -u)" = "0" ]; then
 		chown -R 0:0 "$@"
@@ -47,6 +47,21 @@ own_root() {
 		echo "!! 无法把包内文件属主改成 root（uid=$(id -u)，无 sudo）" >&2
 		return 1
 	fi
+}
+
+# 打包完把 staging 目录的属主还回当前用户：
+# 否则目录变成 root:root 之后，后续 rm -rf / 换构建器重打包会 Permission denied。
+restore_owner() {
+	[ "$(id -u)" = "0" ] && return 0
+	command -v sudo >/dev/null 2>&1 || return 0
+	sudo chown -R "$(id -u):$(id -g)" "$@" 2>/dev/null || true
+}
+
+# 删 staging 目录（可能残留 root 属主，需要 sudo）
+clean_stage() {
+	rm -rf "$1" 2>/dev/null || {
+		command -v sudo >/dev/null 2>&1 && sudo rm -rf "$1"
+	}
 }
 
 # ----------------------------------------------------------------------------
@@ -82,7 +97,7 @@ for a in $ARCHS; do
 	[ -s "$br" ] || { echo "!! 缺少 bridge 二进制：$br" >&2; exit 1; }
 
 	d="$WORK/stage-bridge-$a"
-	rm -rf "$d"
+	clean_stage "$d"
 	mkdir -p "$d/usr/bin" "$d/etc/init.d" "$d/etc/config"
 	install -m 0755 "$br" "$d/usr/bin/gullix-bridge"
 	install -m 0755 "$WORK/gullix-core-$a" "$d/usr/bin/gullix-core"
@@ -102,6 +117,7 @@ for a in $ARCHS; do
 		-I maintainer:rugayen \
 		-I "url:https://github.com/$UPSTREAM_REPO" \
 		-I origin:gullix-openwrt
+	restore_owner "$d"
 	echo "==> $out ($(wc -c <"$out") 字节)"
 done
 
@@ -112,7 +128,7 @@ done
 #    适配 LuCI 26.x 的 lua-runtime 兼容层，不依赖 menu.d/*.json。
 # ----------------------------------------------------------------------------
 d="$WORK/stage-luci"
-rm -rf "$d"
+clean_stage "$d"
 mkdir -p "$d/usr/lib/lua/luci/controller" \
          "$d/usr/lib/lua/luci/view/gullix" \
          "$d/usr/share/gullix"
@@ -141,6 +157,7 @@ rm -f "$out"
 	-I origin:gullix-openwrt \
 	-s post-install:"$ROOT/files/usr/share/gullix/post-install" \
 	-s pre-deinstall:"$ROOT/files/usr/share/gullix/pre-deinstall"
+restore_owner "$d"
 echo "==> $out ($(wc -c <"$out") 字节)"
 
 echo "==> 全部包生成完毕：$OUT"

@@ -26,7 +26,8 @@ mkdir -p "$WORK"
 RFS="$WORK/rootfs"
 if [ ! -x "$RFS/usr/bin/apk" ]; then
 	echo "==> 下载 OpenWrt $OW_VER ($OW_TARGET) rootfs（约 5MB，取官方 apk 与真实 db）"
-	rm -rf "$RFS"; mkdir -p "$RFS"
+	rm -rf "$RFS" 2>/dev/null || sudo rm -rf "$RFS" 2>/dev/null || true
+	mkdir -p "$RFS"
 	# 目录名是 x86/64，但压缩包名里是 x86-64
 	OW_TARGET_FILE=$(echo "$OW_TARGET" | tr '/' '-')
 	curl -fsSL --retry 3 --retry-all-errors \
@@ -41,8 +42,21 @@ LOADER=$(find "$RFS/lib" -maxdepth 1 -name 'ld-musl-*.so.1' | head -1)
 LIBPATH="$RFS/lib:$RFS/usr/lib"
 [ -d "$RFS/usr/lib/x86_64-linux-musl" ] && LIBPATH="$LIBPATH:$RFS/usr/lib/x86_64-linux-musl"
 
+# 必须以 root 运行官方 apk：
+# 非 root 身份解包时无法 chown，解出来的文件属主会变成「安装者本人」(CI 上是 uid 1001)，
+# 这样「包内文件属主必须是 root」的校验就失去意义（真机上 apk 始终以 root 运行）。
+SUDO=""
+if [ "$(id -u)" != "0" ]; then
+	if command -v sudo >/dev/null 2>&1; then
+		SUDO="sudo"
+	else
+		echo "!! 需要 root（或免密 sudo）才能做属主校验" >&2
+		exit 1
+	fi
+fi
+
 owapk() {
-	"$LOADER" --library-path "$LIBPATH" "$RFS/usr/bin/apk" "$@"
+	$SUDO "$LOADER" --library-path "$LIBPATH" "$RFS/usr/bin/apk" "$@"
 }
 
 echo "==> OpenWrt 官方 apk 版本："
@@ -98,6 +112,22 @@ for f in usr/bin/gullix-bridge usr/bin/gullix-core usr/bin/gullix-init \
 	u=$(stat -c '%u' "$p" 2>/dev/null || echo "?")
 	[ "$u" = "0" ] || { echo "!! $f 属主不是 root（uid=$u）" >&2; fail=1; }
 done
+
+# apk 安装记录里记录的属主（a:uid:gid:mode）同样必须是 0:0
+DB="$TESTROOT/lib/apk/db/installed"
+if [ -f "$DB" ]; then
+	for p in gullix-bridge luci-app-gullix; do
+		awk -v pkg="$p" '
+			$0 == "P:" pkg { inpkg = 1; next }
+			/^P:/   { inpkg = 0 }
+			inpkg && /^a:/ {
+				split(substr($0, 3), a, ":")
+				if (a[1] != "0" || a[2] != "0") { print "  " pkg " -> " $0; bad = 1 }
+			}
+			END { exit bad ? 1 : 0 }
+		' "$DB" || { echo "!! $p 在 apk db 里记录的属主不是 root:root" >&2; fail=1; }
+	done
+fi
 
 if [ "$fail" != 0 ]; then
 	echo "!! 校验未通过" >&2
