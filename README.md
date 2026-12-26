@@ -40,7 +40,7 @@ gullix-openwrt/
 | **总览** | Overview | 渐变「核心卡片」（运行状态 / 节点名 / 节点标识 / 核心版本 / 启停）、网络概况（在线设备 / 活跃服务 / 连接数 / 转发数 / 网络诊断）、我的设备、快捷访问、服务控制、防火墙与安全 |
 | **设备** | Devices | 「通过公钥连接设备」说明面板、全部/在线/离线筛选 + 关键字搜索、设备卡片（名称 / 地址 / 信任状态 / 延迟 / 转发数 / 公钥） |
 | **服务** | Services | 「我正在访问 N」/「我发布的服务 N」两栏、访问中的服务与本机发布的服务列表、协议 / 本机地址 / 对端信息 |
-| **设置** | Settings | **账号与专属 Key**（导入官网 GX1- 激活 Key / 验证绑定 / 退出并解绑）、这台设备（公钥复制 / 节点名 / 数据目录）、核心与信任（本地核心状态 / 核心版本 / 重启核心 / 网络诊断 / 防火墙开关）、运行方式（开机自启开关 / IPv6 说明）、核心参数（节点名 / 端口 / 数据目录 / 日志级别）、页尾（核心版本 / 固定官网地址） |
+| **设置** | Settings | **账号与专属 Key**（未激活：导入官网 GX1- 激活 Key；已激活：账号信息 / 验证绑定 / 同账号设备 / 退出并解绑）、这台设备（公钥复制 / 节点名 / 数据目录）、核心与信任（本地核心状态 / 核心版本 / 重启核心 / 网络诊断 / 防火墙开关）、运行方式（开机自启开关 / IPv6 说明）、核心参数（节点名 / 端口 / 数据目录 / 日志级别）、页尾（核心版本 `Gullix <版本> <平台>` / 固定官网地址） |
 
 其它交互：
 
@@ -62,12 +62,18 @@ LuCI 路径：**服务 → Gullix 点对点网络 → 设置 → 账号与专属
 
 1. 在官网控制台生成 / 复制专属 Key；
 2. 粘贴到「导入专属 Key」输入框，点「导入并激活」；
-3. 页面顶部出现绿色提示「激活成功，账号 xxx 已绑定本机」，卡片状态变为**已激活**，
+3. 页面顶部出现绿色提示「激活成功，账号 xxx 已绑定本机」，卡片右上角状态标签变为 **● 已激活**，
    并显示账号名、设备名与激活时间；
 4. 想确认绑定仍然有效，点「验证绑定」，会返回「绑定有效，账号 xxx · 激活于 …」；
-5. 想解除绑定，点「**退出并解绑**」：主按钮会从「导入并激活」切换成「退出并解绑」，
-   点击后删除本机 `account.json`、把设备名恢复成不带 `#账号` 后缀的形式，
-   并重启核心。本机自此不再与该账号关联。
+5. 想解除绑定，点底部的「**退出并解绑**」（红色主按钮），点击后删除本机 `account.json`、
+   把设备名恢复成不带 `#账号` 后缀的形式，并重启核心。本机自此不再与该账号关联。
+
+账号卡片按状态切换两种形态（互斥渲染，不会同时出现）：
+
+| 状态 | 卡片右上角 | 专属区内容 |
+|---|---|---|
+| 未激活 | ● 未激活 | 「官网账号与激活」行（带「打开官网 ↗」）+「导入专属 Key」输入框 +「导入并激活」/「前往控制台获取」 |
+| 已激活 | ● 已激活 | 账号信息行（带「验证绑定」）+「同账号设备」行（自动互信）；**不再显示 Key 输入框**，底部主按钮换成红色的「退出并解绑」 |
 
 失败时页面顶部显示红色提示（Key 格式不对、官网拒绝、网络不通等），不会留下半成品状态。
 
@@ -156,17 +162,35 @@ OpenWrt 25.12 / ImmortalWrt 25.12 的 LuCI 已换成 **ucode 内核**（LuCI 26.
 - **OpenWrt 25.12 的 `.apk` 是 ADB 格式**（文件头 `ADBd`），不是 Alpine 早期那种 tar.gz + `.PKGINFO`。
   手工打 tar 包一定会报 `v2 package format error` / `file format is invalid or inconsistent`。
 - 本项目用 **apk-tools v3 的 `apk mkpkg`** 产出原生包（`apk-tools` 版本与 OpenWrt 25.12 内置的 **3.0.5** 对齐）。
-- 包版本 = `<上游版本>-r<修订号>`：版本主体跟随上游 tag，修订号按「自研内容 + 上游版本」的
+- 包版本 = `<上游产品版本>-r<修订号>`：版本主体跟随上游，修订号按「自研内容 + 上游版本」的
   内容哈希派生（内容不变则修订号不变，内容变了才会变）。这样 apk 才会把内容更新识别成
   「升级」，正常执行包内的 `.post-install` / `.pre-deinstall`（防火墙规则安装/卸载）。
   修订号**只增不减**：若新算出的哈希值比上次发布的修订号小，则取「上次 + 1」，
   避免 apk 把新包显示成 `Downgrading`（内容其实是新的）。
-- **发布出去的包文件名不带 `-rN`**：资产名是 `gullix-bridge_26.3_arm64.apk` /
-  `luci-app-gullix_26.3_all.apk`，修订号只写在 apk 的**内部版本**里（`26.3-rN`）。
-  原因：修订号每次内容变化都会变，写进文件名会让「同一个版本的下载链接」不停失效。
+- **上游有两套版本号，不能混用**（实测自上游 release 资产名）：
+
+  | 上游 tag | 产品完整版本（页面 / 包名） | node 核心包版本（下载用） |
+  |---|---|---|
+  | `v26.3` | `26.3.0` | `26.3` |
+  | `v26.2.1` | `26.2.1` | `26.2.1` |
+  | `v26.2` | `26.2.0` | `26.2` |
+
+  CI 从上游 release 的资产名里解析出产品版本（正则只匹配 `Gullix-<数字版本>-` 前缀，
+  天然排除 `Gullix-node-` / `Gullix-TUI-` / `Gullix-Lighthouse-` / `Gullix-V3S-`），
+  node 包版本同理解析；解析不到就退回 tag 版本，流水线不会卡死。
+- **发布出去的包文件名带上游产品版本号**（`r` + 版本）：
+  `gullix-bridge_r26.3.0_arm64.apk` / `luci-app-gullix_r26.3.0_all.apk`。
+  上游发新版后版本号自动跟着变（`r26.3.1` / `r26.4.1` / `r27.0` …），资产名与上游版本一一对应。
+  注意文件名里的 `r26.3.0` 是**产品版本前缀**，跟 apk 内部版本的**包修订号** `rN` 是两回事：
+  修订号只写在 apk 的**内部版本**里（`26.3.0-rN`），不写进文件名
+  ——修订号每次内容变化都会变，写进文件名会让「同一个版本的下载链接」不停失效。
   apk 的内部版本仍然保留 `-rN`，所以升级判定、防火墙安装/卸载脚本全都照常工作
-  （把 `gullix-bridge_26.3-r580_arm64.apk` 改名成 `gullix-bridge_26.3_arm64.apk` 后
-  `apk add` 依然认得出 `gullix-bridge-26.3-r580`）。
+  （把 `gullix-bridge_r26.3.0_arm64.apk` 改名成 `gullix-bridge_26.3.0-r580_arm64.apk` 后
+  `apk add` 依然认得出 `gullix-bridge-26.3.0-r580`）。
+- **LuCI 页面上的核心版本**显示为 `Gullix <上游产品版本> <平台架构>`，例如
+  `Gullix 26.3.0 linux/arm64`。版本与平台在编译 bridge 时注入：
+  `-ldflags "-X main.version=<产品版本> -X main.platform=linux/<arch>"`。
+  核心自报的 build 版本（如 `v0.1.0-dev+g2ca1cdf`）另外放在「核心构建」一栏，仅供排障。
 - 打包前把暂存目录 `chown 0:0`：apk v3 的 ADB 格式会记录文件 uid/gid，
   否则装到设备上会变成 `nobody:nogroup`（目录权限失效，脚本跑不起来）。
 - 所有包在发布前都会用 **OpenWrt 25.12 官方 apk（apk-tools 3.0.5，从 x86/64 rootfs 里取出）真实安装一遍**，
@@ -210,10 +234,10 @@ curl -fsSL https://raw.githubusercontent.com/rugayen/gullix-openwrt/main/scripts
 ## 部署（路由器上，手动）
 
 ```sh
-# 版本号见最新 release tag（跟随上游），架构按路由器实际选择
-# 包文件名只有版本号，不带 -rN（修订号在 apk 内部版本里）
-apk add --allow-untrusted gullix-bridge_<ver>_<arch>.apk
-apk add --allow-untrusted luci-app-gullix_<ver>_all.apk
+# 版本号见最新 release（跟随上游），架构按路由器实际选择
+# 包文件名带上游产品版本号 r<版本>，修订号 rN 在 apk 内部版本里
+apk add --allow-untrusted gullix-bridge_r<ver>_<arch>.apk
+apk add --allow-untrusted luci-app-gullix_r<ver>_all.apk
 apk add --allow-untrusted luci-lua-runtime luci-compat   # LuCI 26.x 兼容层（精简固件需要）
 /usr/share/gullix/firewall.sh add                        # 同版本覆盖安装时 apk 不跑 post-install，手动补一次
 uci set gullix.@gullix[0].enabled='1'
@@ -229,7 +253,7 @@ LuCI 入口：**服务 → Gullix**（仪表盘 / 设备 / 服务 / 设置）。
 
 ## 构建（自动跟随上游）
 
-版本号**自动跟随上游** [Gullix-Development-Team/Gullix](https://github.com/Gullix-Development-Team/Gullix) 的最新 release tag（去 `v` 前缀作 pkgver），无需手动维护：GitHub Actions **每 2 小时**检查上游 + `workflow_dispatch` 手动触发，取上游版本 → 交叉编译 bridge → 下载上游 `Gullix-node-<ver>-linux-<arch>.tar.gz` 取核心二进制 → `apk mkpkg` 打 ADB 包 → **用 OpenWrt 官方 apk 实装校验** → 发布 Release（tag 与上游同名，资产覆盖更新）。
+版本号**自动跟随上游** [Gullix-Development-Team/Gullix](https://github.com/Gullix-Development-Team/Gullix) 的最新 release，无需手动维护：GitHub Actions **每 2 小时**检查上游 + `workflow_dispatch` 手动触发，取上游 tag 与资产名里解析出的产品版本 → 交叉编译 bridge（注入 `-X main.version=<产品版本> -X main.platform=linux/<arch>`）→ 下载上游 `Gullix-node-<node版本>-linux-<arch>.tar.gz` 取核心二进制 → `apk mkpkg` 打 ADB 包 → **用 OpenWrt 官方 apk 实装校验** → 发布 Release（tag 与上游同名，资产覆盖更新）。
 
 **不需要 OpenWrt SDK**：bridge 是纯 Go 静态二进制（`CGO_ENABLED=0`），LuCI 是纯 Lua 文件，
 核心二进制直接取上游 release。SDK 唯一不可替代的场景是**为 OpenWrt 交叉编译原生代码**
@@ -238,15 +262,16 @@ LuCI 入口：**服务 → Gullix**（仪表盘 / 设备 / 服务 / 设置）。
 宿主机手动构建：
 
 ```sh
-VER=26.3   # 取自上游 tag
+VER=26.3        # 上游 node 包版本（tag 去 v），用于下载 Gullix-node-<VER>-linux-<arch>.tar.gz
+PRODUCT_VER=26.3.0   # 上游产品完整版本，用于包名 r<版本>、apk 内部版本与页面显示
 export ARCHS="amd64 arm64 armv7 x86"
-# 1) 交叉编译 bridge
+# 1) 交叉编译 bridge（注入版本与平台）
 for a in amd64 arm64; do
   CGO_ENABLED=0 GOOS=linux GOARCH=$a go build -C bridge -trimpath \
-    -ldflags "-X main.version=$VER" -o "../bin/gullix-bridge-$a" .
+    -ldflags "-X main.version=$PRODUCT_VER -X main.platform=linux/$a" -o "../bin/gullix-bridge-$a" .
 done
 # 2) 构建 + 校验（会自动获取 apk-tools v3 并用 OpenWrt 官方 apk 验包）
-VER=$VER ARCHS="$ARCHS" ./scripts/ci-build.sh
+VER=$VER PRODUCT_VER=$PRODUCT_VER ARCHS="$ARCHS" ./scripts/ci-build.sh
 ```
 
 `ci-build.sh` 依次尝试两种 apk-tools 来源（源码编译 v3.0.5 → Alpine edge 预编译静态版），

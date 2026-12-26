@@ -45,79 +45,76 @@
 			<% end %>
 		</div>
 
-		<% if account and account.activated then %>
-			<div class="gx-srow2">
-				<div class="gx-sico2"><svg><use href="#gx-i-key"></use></svg></div>
-				<div style="flex:1 1 220px;min-width:0">
-					<div class="gx-stitle"><%= pcdata(account.username or "已绑定") %></div>
-					<div class="gx-sdesc">
-						<% if account.name and account.name ~= "" then %>
-							设备名称 <%= pcdata(account.name) %> ·
-						<% end %>
-						激活时间 <%= pcdata(account.activated_at ~= "" and account.activated_at or "—") %>
+			<% if account and account.activated then %>
+				<div class="gx-srow2">
+					<div class="gx-sico2"><svg><use href="#gx-i-key"></use></svg></div>
+					<div style="flex:1 1 220px;min-width:0">
+						<div class="gx-stitle"><%= pcdata(account.username or "已绑定") %></div>
+						<div class="gx-sdesc">
+							<% if account.name and account.name ~= "" then %>
+								设备名称 <%= pcdata(account.name) %> ·
+							<% end %>
+							激活时间 <%= pcdata(account.activated_at ~= "" and account.activated_at or "—") %>
+						</div>
+					</div>
+					<div class="ctl">
+						<form method="post" action="<%= url(base .. "/account/verify") %>" style="display:inline">
+							<input type="hidden" name="token" value="<%= token %>" />
+							<button class="gx-btn sm" type="submit">验证绑定</button>
+						</form>
 					</div>
 				</div>
-				<div class="ctl">
-					<form method="post" action="<%= url(base .. "/account/verify") %>" style="display:inline">
-						<input type="hidden" name="token" value="<%= token %>" />
-						<button class="gx-btn sm" type="submit">验证绑定</button>
-					</form>
-				</div>
-			</div>
 
-			<div class="gx-srow2">
-				<div class="gx-sico2"><svg><use href="#gx-i-link"></use></svg></div>
-				<div style="flex:1 1 220px;min-width:0">
-					<div class="gx-stitle">同账号设备</div>
-					<div class="gx-sdesc">同一账号下的其他设备会自动出现在「设备」页，无需手动添加白名单</div>
+				<div class="gx-srow2">
+					<div class="gx-sico2"><svg><use href="#gx-i-link"></use></svg></div>
+					<div style="flex:1 1 220px;min-width:0">
+						<div class="gx-stitle">同账号设备</div>
+						<div class="gx-sdesc">同一账号下的其他设备会自动出现在「设备」页，无需手动添加白名单</div>
+					</div>
+					<div class="ctl">
+						<span class="gx-pill blue"><i></i>自动互信</span>
+					</div>
 				</div>
-				<div class="ctl">
-					<span class="gx-pill blue"><i></i>自动互信</span>
+			<% else %>
+				<div class="gx-srow2">
+					<div class="gx-sico2"><svg><use href="#gx-i-link"></use></svg></div>
+					<div style="flex:1 1 220px;min-width:0">
+						<div class="gx-stitle">官网账号与激活</div>
+						<div class="gx-sdesc">在 2t2t.top 控制台获取 GX1- 专属 Key，用于绑定账号与自动寻址</div>
+					</div>
+					<div class="ctl">
+						<a class="gx-btn sm" href="<%= pcdata(portal_url) %>" target="_blank" rel="noopener">打开官网 ↗</a>
+					</div>
 				</div>
-			</div>
+			<% end %>
 
-			<%# ---- 退出并解绑 ---- %>
-			<div class="gx-srow2">
-				<div class="gx-sico2"><svg><use href="#gx-i-power"></use></svg></div>
-				<div style="flex:1 1 220px;min-width:0">
-					<div class="gx-stitle">退出并解绑</div>
-					<div class="gx-sdesc">解除本机与账号的绑定，删除本地激活凭据并恢复设备名称；官网控制台里的设备记录需另行删除</div>
-				</div>
-				<div class="ctl">
+			<%# ---- 导入专属 Key（未激活时才显示输入框） ---- %>
+			<% if not (account and account.activated) then %>
+				<form method="post" action="<%= url(base .. "/account/activate") %>">
+					<input type="hidden" name="token" value="<%= token %>" />
+					<div class="gx-field" style="margin-top:16px">
+						<label for="gx-activation-key">导入专属 Key</label>
+						<input type="text" id="gx-activation-key" name="key" autocomplete="off" spellcheck="false"
+							placeholder="GX1-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+							style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px" />
+						<div class="hint">以 GX1- 开头、共 68 位的激活 Key。导入后本机与账号绑定，同账号设备可自动互信。</div>
+					</div>
+					<div class="gx-btnrow" style="margin-top:14px">
+						<button class="gx-btn primary" type="submit"><svg><use href="#gx-i-key"></use></svg>导入并激活</button>
+						<a class="gx-btn" href="<%= pcdata(portal_url) %>" target="_blank" rel="noopener">前往控制台获取</a>
+					</div>
+				</form>
+			<% else %>
+				<%# ---- 已激活：主按钮切换为「退出并解绑」，不再显示 Key 输入框 ---- %>
+				<div class="gx-btnrow" style="margin-top:16px">
 					<form method="post" action="<%= url(base .. "/account/deactivate") %>" style="display:inline">
 						<input type="hidden" name="token" value="<%= token %>" />
-						<button class="gx-btn sm danger" type="submit">退出并解绑</button>
+						<button class="gx-btn primary danger" type="submit"><svg><use href="#gx-i-power"></use></svg>退出并解绑</button>
 					</form>
+					<a class="gx-btn" href="<%= pcdata(portal_url) %>" target="_blank" rel="noopener">前往控制台获取</a>
 				</div>
-			</div>
-		<% else %>
-			<div class="gx-srow2">
-				<div class="gx-sico2"><svg><use href="#gx-i-link"></use></svg></div>
-				<div style="flex:1 1 220px;min-width:0">
-					<div class="gx-stitle">官网账号与激活</div>
-					<div class="gx-sdesc">在 2t2t.top 控制台获取 GX1- 专属 Key，用于绑定账号与自动寻址</div>
-				</div>
-				<div class="ctl">
-					<a class="gx-btn sm" href="<%= pcdata(portal_url) %>" target="_blank" rel="noopener">打开官网 ↗</a>
-				</div>
-			</div>
-		<% end %>
-
-		<%# ---- 导入专属 Key ---- %>
-		<form method="post" action="<%= url(base .. "/account/activate") %>">
-			<input type="hidden" name="token" value="<%= token %>" />
-			<div class="gx-field" style="margin-top:16px">
-				<label for="gx-activation-key"><%= (account and account.activated) and "重新导入专属 Key" or "导入专属 Key" %></label>
-				<input type="text" id="gx-activation-key" name="key" autocomplete="off" spellcheck="false"
-					placeholder="GX1-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-					style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px" />
-				<div class="hint">以 GX1- 开头、共 68 位的激活 Key。导入后本机与账号绑定，同账号设备可自动互信。</div>
-			</div>
-			<div class="gx-btnrow" style="margin-top:14px">
-				<button class="gx-btn primary" type="submit"><svg><use href="#gx-i-key"></use></svg>导入并激活</button>
-				<a class="gx-btn" href="<%= pcdata(portal_url) %>" target="_blank" rel="noopener">前往控制台获取</a>
-			</div>
-		</form>
+				<div class="hint" style="margin-top:8px">退出并解绑会删除本机的激活凭据并恢复设备名称；官网控制台里的设备记录需另行删除。</div>
+			<% end %>
 	</div>
 
 	<%# ---- 这台设备 ---- %>
@@ -308,10 +305,16 @@
 		</div>
 	</form>
 
-	<div class="gx-info" style="margin-top:18px">
-		<svg><use href="#gx-i-info"></use></svg>
-		<div>核心版本 <%= pcdata(status.version ~= "" and status.version or "未知") %> · 最近更新 <%= pcdata(status.updated_at ~= "" and status.updated_at or "—") %></div>
-	</div>
+		<div class="gx-info" style="margin-top:18px">
+			<svg><use href="#gx-i-info"></use></svg>
+			<div>
+				核心版本 <%= pcdata(status.version ~= "" and status.version or "未知") %>
+				<% if status.core_version and status.core_version ~= "" then %>
+					· 核心构建 <%= pcdata(status.core_version) %>
+				<% end %>
+				· 最近更新 <%= pcdata(status.updated_at ~= "" and status.updated_at or "—") %>
+			</div>
+		</div>
 
 	<%# ---- 官网地址（固定展示，不可修改） ---- %>
 	<div class="gx-card">

@@ -42,8 +42,14 @@ import (
 	"gullix-openwrt/bridge/pb"
 )
 
-// version is stamped at build time via -ldflags "-X main.version=26.3"
+// version is the upstream Gullix release version, stamped at build time via
+// -ldflags "-X main.version=26.3.0" (the full upstream version, e.g. 26.3.0).
 var version = "dev"
+
+// platform is the target platform this binary was built for, stamped at build
+// time via -ldflags "-X main.platform=linux/arm64"
+// (arch names follow the upstream asset naming: amd64 / arm64 / armv7 / x86).
+var platform = ""
 
 var (
 	corePort = flag.Int("core-port", 9000, "core gRPC port (override core.ini CoreGRPCAddr)")
@@ -241,6 +247,9 @@ type statusResponse struct {
 	Links     int32  `json:"links"`
 	Forwards  int32  `json:"forwards"`
 	Version   string `json:"version"`
+	Platform  string `json:"platform"`
+	Product   string `json:"product_version"`
+	CoreVer   string `json:"core_version"`
 	Network   string `json:"network"`
 	UpdatedAt string `json:"updated_at"`
 }
@@ -364,11 +373,37 @@ func (s *server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 		out.Node = cfg.Name
 		out.NodeID = cfg.PublicKey
 	}
+	out.Product = version
+	out.Platform = platform
 	if v, err := s.coreVersion(); err == nil && v != "" {
-		out.Version = v
+		out.CoreVer = v
 	}
+	out.Version = displayVersion(version, platform, out.CoreVer)
 
 	writeJSON(w, out)
+}
+
+// displayVersion renders the version string shown in LuCI:
+// "Gullix <upstream version> <platform>", e.g. "Gullix 26.3.0 linux/arm64".
+//
+// The upstream version is stamped in at build time (it is the version of the
+// bundled core), the platform is the architecture this binary was built for.
+// The core's own build string (e.g. "v0.1.0-dev+g2ca1cdf") is kept in a
+// separate field so it is still visible for troubleshooting.
+func displayVersion(product, platform, coreVer string) string {
+	if product == "" || product == "dev" {
+		// Not stamped (local build without -ldflags): fall back to what the
+		// running core reports so the page never shows an empty version.
+		if coreVer != "" {
+			return coreVer
+		}
+		return "未知"
+	}
+	v := "Gullix " + product
+	if platform != "" {
+		v += " " + platform
+	}
+	return v
 }
 
 // coreVersion asks the running core for its build version
@@ -506,7 +541,12 @@ func (s *server) handleConfig(w http.ResponseWriter, _ *http.Request) {
 
 // handleVersion returns bridge build information.
 func (s *server) handleVersion(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, map[string]any{"ok": true, "version": version})
+	writeJSON(w, map[string]any{
+		"ok":       true,
+		"version":  version,
+		"platform": platform,
+		"display":  displayVersion(version, platform, ""),
+	})
 }
 
 // ---------------------------------------------------------------------------

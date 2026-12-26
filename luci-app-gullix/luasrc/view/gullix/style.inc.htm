@@ -202,6 +202,9 @@
 .gx-btn.soft:hover { background: #E1EBFD; }
 .gx-btn.danger { color: #C05252; border-color: #F0D9D9; }
 .gx-btn.danger:hover { border-color: #C05252; background: #FDF5F5; color: #C05252; }
+/* 主色 + 危险：红底白字（.danger 的文字色会盖掉 .primary 的白色，故显式覆盖） */
+.gx-btn.primary.danger { background: #C05252; border-color: #C05252; color: #fff; }
+.gx-btn.primary.danger:hover { background: #A94444; border-color: #A94444; color: #fff; }
 .gx-btn.wide { width: 100%; }
 .gx-btn.sm { height: 29px; padding: 0 11px; font-size: 11.5px; }
 .gx-btn[disabled] { opacity: .5; pointer-events: none; }
@@ -444,6 +447,8 @@ html[data-darkmode="true"] .gx-nav .badge { background: #30394A; color: #A9B9D2;
 html[data-darkmode="true"] .gx-btn { background: #262E39; border-color: #333D4C; color: #C7D2E2; }
 html[data-darkmode="true"] .gx-btn:hover { border-color: #7FA8F5; color: #7FA8F5; }
 html[data-darkmode="true"] .gx-btn.primary { background: #3778EE; border-color: #3778EE; color: #fff; }
+html[data-darkmode="true"] .gx-btn.primary.danger { background: #C05252; border-color: #C05252; color: #fff; }
+html[data-darkmode="true"] .gx-btn.primary.danger:hover { background: #A94444; border-color: #A94444; color: #fff; }
 html[data-darkmode="true"] .gx-dico,
 html[data-darkmode="true"] .gx-sico2 { background: #293342; }
 html[data-darkmode="true"] .gx-chip { background: #262E39; border-color: #333D4C; color: #A9B9D2; }

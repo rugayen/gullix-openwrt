@@ -9,15 +9,17 @@
 # 全部失败则退出码非 0，不发布任何产物。
 #
 # 环境变量:
-#   VER / ARCHS / OUT / WORK / UPSTREAM_TAG  见 build-apk.sh
+#   VER / PRODUCT_VER / ARCHS / OUT / WORK / UPSTREAM_TAG  见 build-apk.sh
 # ============================================================================
 set -e
 
 VER="${VER:-26.3}"
+# 上游产品完整版本（如 26.3.0）：用于发布文件名 r<版本> 与 apk 内部版本
+PRODUCT_VER="${PRODUCT_VER:-$VER}"
 ARCHS="${ARCHS:-amd64 arm64 armv7 x86}"
 OUT="${OUT:-release}"
 WORK="${WORK:-.build}"
-export VER ARCHS OUT WORK
+export VER PRODUCT_VER ARCHS OUT WORK
 
 cd "$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)"
 chmod +x scripts/*.sh 2>/dev/null || true

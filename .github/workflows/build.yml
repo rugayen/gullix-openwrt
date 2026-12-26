@@ -34,10 +34,12 @@ jobs:
           set -e
           UPSTREAM_REPO="Gullix-Development-Team/Gullix"
           TAG=""
+          RELJSON=""
           # 1) 官方 API：CI 出口 IP 常常撞上匿名速率限制（返回体没有 tag_name），重试几次
           for i in 1 2 3; do
-            TAG=$(curl -sS --retry 3 --retry-all-errors \
-              "https://api.github.com/repos/$UPSTREAM_REPO/releases/latest" 2>/dev/null \
+            RELJSON=$(curl -sS --retry 3 --retry-all-errors \
+              "https://api.github.com/repos/$UPSTREAM_REPO/releases/latest" 2>/dev/null || true)
+            TAG=$(printf '%s' "$RELJSON" \
               | grep -o '"tag_name": *"[^"]*"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/' || true)
             [ -n "$TAG" ] && break
             echo "::notice::上游 API 第 $i 次没取到 tag，改用重定向兜底"
@@ -53,7 +55,44 @@ jobs:
           VER=${TAG#v}
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "上游最新版本：$TAG（包版本 $VER-r1）"
+          echo "上游最新版本：$TAG（tag 版本 $VER）"
+
+          # 3) 从上游 release 资产名里解析「产品完整版本」与「node 包版本」
+          #
+          #    上游同时存在两套版本号，不能混用：
+          #      tag / node 包版本   v26.3  ->  Gullix-node-26.3-linux-arm64.tar.gz
+          #      产品完整版本        26.3.0 ->  Gullix-26.3.0-linux-amd64.tar.gz
+          #    发布文件名与页面展示用产品完整版本（r26.3.0），
+          #    下载核心二进制用 node 包版本（26.3）。
+          #
+          #    只匹配 "Gullix-<数字版本>-" 前缀，
+          #    天然排除 Gullix-node- / Gullix-TUI- / Gullix-Lighthouse- / Gullix-V3S-。
+          PRODUCT_VER=""
+          NODE_VER=""
+          # 复用第 1 步拿到的响应（含 assets）；没有再单独取一次 tags 接口
+          ASSETS="$RELJSON"
+          if ! printf '%s' "$ASSETS" | grep -q 'Gullix-[0-9][0-9.]*-linux-'; then
+            ASSETS=$(curl -sS --retry 3 --retry-all-errors \
+              "https://api.github.com/repos/$UPSTREAM_REPO/releases/tags/$TAG" 2>/dev/null || true)
+          fi
+          if [ -n "$ASSETS" ]; then
+            # 产品版本：桌面包 Gullix-<版本>-linux-<架构>.<格式>，取出现次数最多的
+            PRODUCT_VER=$(printf '%s' "$ASSETS" \
+              | grep -o 'Gullix-[0-9][0-9.]*-linux-' \
+              | sed 's/^Gullix-//; s/-linux-$//' \
+              | sort | uniq -c | sort -rn | head -1 | awk '{print $2}')
+            # node 包版本：Gullix-node-<版本>-linux-<架构>.<格式>
+            NODE_VER=$(printf '%s' "$ASSETS" \
+              | grep -o 'Gullix-node-[0-9][0-9.]*-linux-' \
+              | sed 's/^Gullix-node-//; s/-linux-$//' \
+              | sort | uniq -c | sort -rn | head -1 | awk '{print $2}')
+          fi
+          # 兜底：解析不到就用 tag 版本（上游资产命名若变化也不会把流水线卡死）
+          [ -n "$PRODUCT_VER" ] || PRODUCT_VER="$VER"
+          [ -n "$NODE_VER" ] || NODE_VER="$VER"
+          echo "product_version=$PRODUCT_VER" >> "$GITHUB_OUTPUT"
+          echo "node_version=$NODE_VER" >> "$GITHUB_OUTPUT"
+          echo "上游产品版本：$PRODUCT_VER（发布文件名 r$PRODUCT_VER）；核心 node 包版本：$NODE_VER"
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -64,7 +103,7 @@ jobs:
       - name: Cross-compile bridge
         run: |
           set -e
-          VER="${{ steps.up.outputs.version }}"
+          PRODUCT_VER="${{ steps.up.outputs.product_version }}"
           mkdir -p bin
           for a in $ARCHS; do
             case "$a" in
@@ -75,8 +114,12 @@ jobs:
               *) echo "未知架构：$a"; exit 1 ;;
             esac
             export CGO_ENABLED=0 GOOS=linux
+            # 注入上游产品版本与目标平台，页面显示成 "Gullix <版本> <平台>"
+            # （如 Gullix 26.3.0 linux/arm64）
             (cd bridge && go mod download && \
-             go build -trimpath -ldflags "-X main.version=$VER" -o "../bin/gullix-bridge-$a" .)
+             go build -trimpath \
+               -ldflags "-X main.version=$PRODUCT_VER -X main.platform=linux/$a" \
+               -o "../bin/gullix-bridge-$a" .)
             chmod +x "bin/gullix-bridge-$a"
           done
           ls -l bin
@@ -93,9 +136,11 @@ jobs:
           set -e
           # 上一次发布的修订号：用于保证新修订号只增不减（否则 apk 会提示 Downgrading）
           # 两个来源，按优先级取：
-          #   1) release body 末尾的 "包修订号：rN" 标记（新包名不带 rN 之后的主来源）
+          #   1) release body 末尾的 "包修订号：rN" 标记（主来源）
           #   2) 旧格式资产文件名里的 -rN（如 gullix-bridge_26.3-r580_arm64.apk）
           #      ——过渡期兜底，避免旧 Release 没有标记时把修订号从 580 降下来。
+          #      新命名（gullix-bridge_r26.3.0_arm64.apk）里的 r 是产品版本前缀，
+          #      不是修订号，故不参与匹配（正则要求 "-r"）。
           PREV=0
           REL=$(curl -sS --retry 3 --retry-all-errors \
             "https://api.github.com/repos/${{ github.repository }}/releases/tags/${{ steps.up.outputs.tag }}" \
@@ -119,7 +164,8 @@ jobs:
       - name: Build + verify apk packages (native OpenWrt 25.12 ADB format)
         id: build
         env:
-          VER: ${{ steps.up.outputs.version }}
+          VER: ${{ steps.up.outputs.node_version }}
+          PRODUCT_VER: ${{ steps.up.outputs.product_version }}
           UPSTREAM_TAG: ${{ steps.up.outputs.tag }}
           PREV_PKGREL: ${{ steps.prev.outputs.prev }}
         run: |
@@ -135,6 +181,12 @@ jobs:
           [ -n "$PKGREL" ] || PKGREL=$(ls release/ | sed -n 's/.*-\(r[0-9][0-9]*\)_.*/\1/p' | head -1)
           echo "pkgrel=$PKGREL" >> "$GITHUB_OUTPUT"
           echo "包修订号：r$PKGREL（仅写入 apk 内部版本，文件名不带）"
+          # 产物名必须带上上游产品版本（r26.3.0），否则与用户预期不一致
+          ls release/ | grep -q "gullix-bridge_r${PRODUCT_VER}_" \
+            || { echo "::error::产物名缺少产品版本 r${PRODUCT_VER}"; exit 1; }
+          ls release/ | grep -q "luci-app-gullix_r${PRODUCT_VER}_all.apk" \
+            || { echo "::error::luci 包名缺少产品版本 r${PRODUCT_VER}"; exit 1; }
+          echo "产物命名：gullix-bridge_r${PRODUCT_VER}_<arch>.apk / luci-app-gullix_r${PRODUCT_VER}_all.apk"
 
       - name: Verify release assets carry no activation key
         run: |
@@ -199,10 +251,11 @@ jobs:
         with:
           files: release/*.apk
           tag_name: ${{ steps.up.outputs.tag }}
-          name: Gullix OpenWrt 25.12 (upstream ${{ steps.up.outputs.version }})
+          name: Gullix OpenWrt 25.12 (upstream ${{ steps.up.outputs.product_version }})
           overwrite_files: true
           body: |
-            自动跟随上游 [Gullix-Development-Team/Gullix](https://github.com/Gullix-Development-Team/Gullix) 最新 release（${{ steps.up.outputs.version }}）编译发布。
+            自动跟随上游 [Gullix-Development-Team/Gullix](https://github.com/Gullix-Development-Team/Gullix) 最新 release
+            （${{ steps.up.outputs.tag }}，产品版本 ${{ steps.up.outputs.product_version }}）编译发布。
 
             ### 一键安装（路由器上执行）
 
@@ -213,17 +266,31 @@ jobs:
             ### 手动安装
 
             ```sh
-            apk add --allow-untrusted gullix-bridge_${{ steps.up.outputs.version }}_<arch>.apk
-            apk add --allow-untrusted luci-app-gullix_${{ steps.up.outputs.version }}_all.apk
+            apk add --allow-untrusted gullix-bridge_r${{ steps.up.outputs.product_version }}_<arch>.apk
+            apk add --allow-untrusted luci-app-gullix_r${{ steps.up.outputs.product_version }}_all.apk
             /etc/init.d/gullix enable
             /etc/init.d/gullix start
             ```
 
             `<arch>` 取 `amd64` / `arm64` / `armv7` / `x86`（与上游 node 包命名一致）。
-            包文件名只带版本号，修订号 `rN` 只写在 apk 内部版本里（`26.3-rN`）：
-            内容不变则修订号不变，内容变了才会变
-            （这样 apk 才会把它当升级，正常执行包内的防火墙安装/卸载脚本）。
-            修订号只增不减，安装时不会被显示成 `Downgrading`。
+
+            ### 包命名规则
+
+            发布文件名带**上游产品版本号**（`r` + 版本）：
+
+            - `gullix-bridge_r${{ steps.up.outputs.product_version }}_<arch>.apk`
+            - `luci-app-gullix_r${{ steps.up.outputs.product_version }}_all.apk`
+
+            上游发新版后版本号自动跟着变（`r26.3.1` / `r26.4.1` / `r27.0` …），
+            资产名与上游版本一一对应。
+
+            注意区分两个 `r`：
+
+            - 文件名里的 `r26.3.0` 是**产品版本前缀**；
+            - apk **内部版本**里的 `rN` 是**包修订号**（`${{ steps.up.outputs.product_version }}-rN`），
+              只写进包内、不进文件名：内容不变则修订号不变，内容变了才会变
+              （这样 apk 才会把它当升级，正常执行包内的防火墙安装/卸载脚本）。
+            - 修订号只增不减，安装时不会被显示成 `Downgrading`。
 
             包修订号：r${{ steps.build.outputs.pkgrel }}
 
@@ -237,6 +304,11 @@ jobs:
             绑定到你的 Gullix 账号；绑定后**同账号下的设备自动互信**，无需逐台抄公钥。
             页面上的「验证绑定」可随时确认绑定是否仍然有效；
             「退出并解绑」会清除本机的激活凭据并恢复设备名称。
+
+            账号卡片会随状态切换：
+            - **未激活**：卡片右上角显示「● 未激活」，底部是「导入专属 Key」输入框 +「导入并激活」；
+            - **已激活**：卡片右上角显示「● 已激活」，隐藏 Key 输入框，
+              底部主按钮变成红色的「退出并解绑」。
 
             > 发布包与安装脚本里**不含任何激活 Key**——Key 属于账号凭据，
             > 只在你自己的设备上手动粘贴，CI 每次发布前都会做一次全量扫描拦截。
@@ -262,5 +334,6 @@ jobs:
 
             - 原生 apk 包（apk-tools v3 / ADB 格式，OpenWrt 25.12 直接可装），不使用 Docker
             - 所有包在发布前都用 **OpenWrt 25.12 官方 apk（apk-tools 3.0.5）实装校验**过
-            - 版本号 = 上游 tag（去 v 前缀），无需手动维护
+            - 版本号 = 上游产品版本（从上游 release 资产名自动解析），无需手动维护
+            - LuCI「设置」页底部显示的核心版本 = `Gullix <上游版本> <平台>`（如 `Gullix ${{ steps.up.outputs.product_version }} linux/arm64`）
             - 核心 gRPC 固定 127.0.0.1:9000（TLS + PassKey），桥 127.0.0.1:8787（UCI 可改）

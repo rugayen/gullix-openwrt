@@ -6,8 +6,11 @@
 #   VER=26.3 APK_BIN=/path/to/apk ./scripts/build-apk.sh
 #
 # 环境变量:
-#   VER           包版本（不含 v），默认 26.3
-#   PKG_RELEASE   包 release 号，默认 1
+#   VER           上游 node 包版本（tag 去 v），默认 26.3
+#                用于下载上游核心 Gullix-node-<VER>-linux-<arch>.tar.gz
+#   PRODUCT_VER   上游产品完整版本（如 26.3.0），默认等于 VER
+#                用于发布文件名（r<版本>）、apk 内部版本与页面展示
+#   PKG_RELEASE   包 release 号，默认按内容哈希派生
 #   ARCHS         架构列表（与上游 node 包命名一致），默认 "amd64 arm64 armv7 x86"
 #   UPSTREAM_TAG  上游 release tag，默认 v$VER
 #   UPSTREAM_REPO 上游仓库，默认 Gullix-Development-Team/Gullix
@@ -17,7 +20,12 @@
 # ============================================================================
 set -e
 
+# 上游 node 包版本（tag 去 v）。上游资产命名：
+#   Gullix-node-26.3-linux-arm64.tar.gz   ← node 包用两段版本
+#   Gullix-26.3.0-linux-amd64.tar.gz      ← 桌面/产品包用完整版本
 VER="${VER:-26.3}"
+# 上游产品完整版本（如 26.3.0）。CI 会从上游 release 资产名里解析出来。
+PRODUCT_VER="${PRODUCT_VER:-$VER}"
 # ---------------------------------------------------------------------------
 # 包修订号（PKG_RELEASE）按「我们自研内容 + 上游版本」的哈希派生
 #
@@ -39,7 +47,7 @@ calc_release() {
 			printf '%s ' "$f"
 			sha256sum "$f" 2>/dev/null | cut -d' ' -f1
 		  done
-	  printf 'ver=%s\n' "$VER"
+	  printf 'ver=%s\nproduct=%s\n' "$VER" "$PRODUCT_VER"
 	) | sha256sum | cut -c1-6
 }
 
@@ -73,16 +81,21 @@ fi
 [ -n "$APK_BIN" ] || { echo "!! 缺少环境变量 APK_BIN" >&2; exit 1; }
 [ -x "$APK_BIN" ] || { echo "!! APK_BIN 不可执行：$APK_BIN" >&2; exit 1; }
 
-PKGVER="$VER-r$PKG_RELEASE"      # apk 版本格式：数字.数字-r数字（26.3-r1）
-# 发布用的文件名不带修订号（rN）：修订号是 apk 内部版本的一部分，
-# 每次内容变化都会变，写进文件名会让下载链接对不上。
-FILEVER="$VER"
+PKGVER="$PRODUCT_VER-r$PKG_RELEASE"   # apk 版本格式：数字.数字[.数字]-r数字（26.3.0-r1）
+# 发布用的文件名带产品版本号（r<版本>），例如 gullix-bridge_r26.3.0_amd64.apk。
+# 上游发新版后这里的版本号自动跟着变（r26.3.1 / r26.4.1 / r27.0 ...）。
+# 注意：这里的 r 是「产品版本前缀」，不是 apk 的包修订号；
+# 包修订号 rN 只写在 apk 的内部版本里（26.3.0-rN），内容不变就不变。
+FILEVER="r$PRODUCT_VER"
 UPSTREAM_URL="https://github.com/$UPSTREAM_REPO/releases/download/$UPSTREAM_TAG"
 
 mkdir -p "$OUT" "$WORK"
 
-# 供 CI 读取的修订号（发布文件名不带 rN，修订号只在这里与 apk 内部版本里）
+# 供 CI 读取的修订号（发布文件名带产品版本 r26.3.0，不带修订号 rN；
+# 修订号只在这里与 apk 内部版本里）
 printf 'PKG_RELEASE=%s\n' "$PKG_RELEASE" > "$WORK/pkgrel"
+printf 'PRODUCT_VER=%s\n' "$PRODUCT_VER" >> "$WORK/pkgrel"
+echo "==> 上游产品版本：$PRODUCT_VER（发布文件名用 r$PRODUCT_VER）"
 
 # 包内文件的属主必须归 root:root，否则装到设备上会变成 nobody:nogroup
 # （apk v3 的 ADB 格式会记录文件 uid/gid；CI 上以 runner 身份打包时会记成 runner）

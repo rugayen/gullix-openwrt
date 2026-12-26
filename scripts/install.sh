@@ -134,14 +134,21 @@ log "版本：$TAG"
 # ----------------------------------------------------------------------------
 BASE="https://github.com/$REPO/releases/download/$TAG"   # 直链前缀（取不到时自动走 API / 代理兜底）
 
-# 从 release 资产清单里取真实包名：包文件名只带版本号（修订号 rN 只在 apk 内部版本里），
+# 从 release 资产清单里取真实包名：包文件名带上游产品版本号（r<版本>），
 # 但仍以清单为准，避免上游改命名后下载不到。
 log "解析 release 资产包名..."
 fetch "https://api.github.com/repos/$REPO/releases/tags/$TAG" "$TMP/rel" >/dev/null 2>&1 || true
 BRIDGE_APK=$(sed -n 's/.*"name"[[:space:]]*:[[:space:]]*"\(gullix-bridge_[^"]*_'"$APKARCH"'\.apk\)".*/\1/p' "$TMP/rel" 2>/dev/null | head -1)
 LUCI_APK=$(sed -n 's/.*"name"[[:space:]]*:[[:space:]]*"\(luci-app-gullix_[^"]*_all\.apk\)".*/\1/p' "$TMP/rel" 2>/dev/null | head -1)
-[ -n "$BRIDGE_APK" ] || BRIDGE_APK="gullix-bridge_${VER}_${APKARCH}.apk"
-[ -n "$LUCI_APK" ]  || LUCI_APK="luci-app-gullix_${VER}_all.apk"
+
+# 从包名里取出上游产品版本（gullix-bridge_r26.3.0_amd64.apk -> 26.3.0），
+# 取不到就退回 release tag 版本。
+PRODUCT_VER=$(printf '%s' "$BRIDGE_APK" | sed -n 's/^gullix-bridge_r\([0-9][0-9.]*\)_.*/\1/p')
+[ -n "$PRODUCT_VER" ] || PRODUCT_VER="$VER"
+
+[ -n "$BRIDGE_APK" ] || BRIDGE_APK="gullix-bridge_r${PRODUCT_VER}_${APKARCH}.apk"
+[ -n "$LUCI_APK" ]  || LUCI_APK="luci-app-gullix_r${PRODUCT_VER}_all.apk"
+log "上游产品版本：$PRODUCT_VER"
 
 # 资产 id（用于 GitHub API 资产接口兜底下载）
 asset_id() {  # asset_id <资产名>
@@ -253,6 +260,6 @@ fi
 log "自启  ：$(/etc/init.d/gullix enabled >/dev/null 2>&1 && echo 已启用 ✓ || echo 未启用 ✗)"
 log "LuCI  ：服务 → Gullix（仪表盘含启动/停止/重启与自启开关）"
 log "防火墙：UCI rule 段 gullix_bridge / gullix_p2p / gullix_control（安装加、卸载删）"
-log "版本  ：$VER（跟随上游 Gullix-Development-Team/Gullix）"
+log "版本  ：$PRODUCT_VER（上游 Gullix-Development-Team/Gullix，发布包名 r$PRODUCT_VER）"
 log "-------------------------------------------"
 log "卸载：apk del luci-app-gullix gullix-bridge"
