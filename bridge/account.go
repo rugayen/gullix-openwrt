@@ -350,6 +350,9 @@ type accountStatusResponse struct {
 	Name        string `json:"name"`
 	ActivatedAt string `json:"activated_at"`
 	PublicKey   string `json:"public_key"`
+	// PortalName 是官网那边登记的设备名。它可能是这台设备首次激活时的旧名，
+	// 与本机当前的名字不一致；只用于提示，不会覆盖本机名称。
+	PortalName string `json:"portal_name,omitempty"`
 }
 
 // handleAccountDeactivate unbinds this device from the account.
@@ -560,14 +563,25 @@ func (s *server) handleAccountActivate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	warning := ""
-	// 官网返回的名字按上游 devicename.Tagged 的规则带上 "#用户名" 后缀，
-	// 这样核心与官网看到的设备名一致。
-	if cred.Name != "" {
-		tagged := deviceTag(cred.Name, cred.Username)
-		if tagged != "" && tagged != name {
-			if err = saveCoreName(s.client.dir, tagged); err != nil {
-				warning = "绑定成功，但设备名称保存失败: " + err.Error()
-			} else {
+	// 官网在 /api/device/activate 的响应里会回传设备名，但那是它**首次激活时
+	// 登记的旧名**（用户后来在设置页改过名字的话，这里会是老名字）。
+	// 直接采用会把用户改好的名字冲掉，所以本地名字优先：
+	// 只有本地还没有名字时，才退而采用官网回传的名字。
+	base := baseDeviceName(name)
+	if base == "" {
+		base = baseDeviceName(cred.Name)
+	}
+	if base != "" {
+		tagged := deviceTag(base, cred.Username)
+		if tagged != "" {
+			ok := true
+			if tagged != name {
+				if err = saveCoreName(s.client.dir, tagged); err != nil {
+					warning = "绑定成功，但设备名称保存失败: " + err.Error()
+					ok = false
+				}
+			}
+			if ok {
 				cred.Name = tagged
 				_ = writeAccountFile(s.client.dir, &cred)
 			}
@@ -651,9 +665,15 @@ func (s *server) handleAccountVerify(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, errors.New("设备认证响应与本机身份不匹配"))
 		return
 	}
-	tagged := status.Name
-	if tagged != "" {
-		tagged = deviceTag(tagged, status.Username)
+	// 同理：官网 /api/device/validate 回传的 name 是它那边登记的名字，
+	// 可能还是首次激活时的旧名。本地名字优先，避免用户改好的名字被冲掉。
+	base := baseDeviceName(name)
+	if base == "" {
+		base = baseDeviceName(status.Name)
+	}
+	tagged := ""
+	if base != "" {
+		tagged = deviceTag(base, status.Username)
 	}
 	if tagged != "" && tagged != name {
 		if err = saveCoreName(s.client.dir, tagged); err != nil {
@@ -668,6 +688,8 @@ func (s *server) handleAccountVerify(w http.ResponseWriter, r *http.Request) {
 		Name:        tagged,
 		ActivatedAt: status.ActivatedAt,
 		PublicKey:   pub,
+		// 官网那边登记的设备名（可能与本机不同，仅用于提示，不覆盖本机）
+		PortalName: status.Name,
 	})
 }
 

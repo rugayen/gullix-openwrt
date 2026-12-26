@@ -659,8 +659,14 @@ function account_verify()
 		http_redirect_msg(BASE .. "/settings", MSG_ERR, err or "验证失败")
 		return
 	end
-	http_redirect_msg(BASE .. "/settings", MSG_OK,
-		string.format("绑定有效，账号 %s · 激活于 %s", data.username or "未知", data.activated_at or "未知"))
+	local text = string.format("绑定有效，账号 %s · 激活于 %s",
+		data.username or "未知", data.activated_at or "未知")
+	-- 官网那边登记的名字可能是首次激活时的旧名；本机名优先，这里提示一下差异
+	if data.portal_name and data.portal_name ~= "" and data.name and data.portal_name ~= data.name then
+		text = text .. string.format("；官网记录的设备名为「%s」，本机保留「%s」",
+			data.portal_name, data.name)
+	end
+	http_redirect_msg(BASE .. "/settings", MSG_OK, text)
 end
 
 -- 退出并解绑：删除本机的账号凭据，设备名恢复成未激活时的样子
