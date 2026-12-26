@@ -1,58 +1,160 @@
 #!/bin/sh
-# Gullix OpenWrt 25.12 在线安装脚本
-# 用法：curl -fsSL https://raw.githubusercontent.com/rugayen/gullix-openwrt/main/scripts/install.sh | sh
-# 自动识别架构、拉取最新发布包、apk 安装、启用自启并启动服务。
+# ============================================================================
+# Gullix OpenWrt 25.12 一键在线安装脚本
+#
+# 用法（路由器上执行）：
+#   curl -fsSL https://raw.githubusercontent.com/rugayen/gullix-openwrt/main/scripts/install.sh | sh
+# 或：
+#   wget -qO- https://raw.githubusercontent.com/rugayen/gullix-openwrt/main/scripts/install.sh | sh
+#
+# 可选环境变量（管道用法：REPO=x VER=y sh install.sh）：
+#   REPO        GitHub 仓库（默认 rugayen/gullix-openwrt）
+#   VER         指定版本号（默认自动取最新 release，跟随上游）
+#   PORTAL_URL  门户地址（默认 https://2t2t.top；已有配置时不会覆盖）
+#
+# 行为：
+#   1. 预检（OpenWrt + apk + uci）
+#   2. 架构自动映射（amd64/arm64/arm/mips）
+#   3. 解析最新 release（跟随上游版本）
+#   4. 下载 gullix-bridge + luci-app-gullix 并 apk add
+#      （luci 包自带 .post-install：自动注册防火墙 include）
+#   5. 已装过则升级（保留 UCI 配置）；全新安装则写默认配置
+#   6. 启用自启动并启动服务
+#   7. 校验安装结果并输出摘要
+# ============================================================================
 
 set -e
 
-REPO=rugayen/gullix-openwrt
-TMP=/tmp/gullix-install
+REPO="${REPO:-rugayen/gullix-openwrt}"
+PORTAL_URL="${PORTAL_URL:-https://2t2t.top}"
+TMP=/tmp/gullix-install.$$     # 带进程号，避免并发冲突
+
+cleanup() { rm -rf "$TMP"; }
+trap cleanup EXIT INT TERM
 mkdir -p "$TMP"
 
-# 1) 识别架构（OpenWrt 25.12 apk 体系）
+log()  { echo "==> $*"; }
+fail() { echo "!! $*" >&2; exit 1; }
+
+# ----------------------------------------------------------------------------
+# 1) 预检
+# ----------------------------------------------------------------------------
+log "预检环境..."
+[ -x /bin/uci ] || [ -x /sbin/uci ] || command -v uci >/dev/null 2>&1 \
+    || fail "未找到 uci —— 本脚本仅适用于 OpenWrt"
+command -v apk >/dev/null 2>&1 \
+    || fail "未找到 apk —— OpenWrt 25.12 起使用 apk-tools（opkg 系统请先升级）"
+command -v wget >/dev/null 2>&1 || command -v curl >/dev/null 2>&1 \
+    || fail "未找到 wget/curl —— 先安装：apk add wget"
+
+fetch() {  # fetch <url> <outfile> — 双工具 + 3 次重试
+    local url="$1" out="$2" i
+    for i in 1 2 3; do
+        if command -v wget >/dev/null 2>&1; then
+            wget -qO "$out" "$url" && return 0
+        else
+            curl -fsSL -o "$out" "$url" && return 0
+        fi
+        echo "    下载失败（第 $i 次）：$url"
+        sleep 2
+    done
+    return 1
+}
+
+# ----------------------------------------------------------------------------
+# 2) 架构映射
+# ----------------------------------------------------------------------------
 ARCH=$(uname -m)
 case "$ARCH" in
-    x86_64)        APKARCH=amd64 ;;
-    aarch64|arm64) APKARCH=arm64 ;;
-    armv7l|armv6l|armv5tel) APKARCH=arm ;;
-    mips*|*mips*)  APKARCH=mips ;;
-    *) echo "unsupported arch: $ARCH"; exit 1 ;;
+    x86_64)                  APKARCH=amd64 ;;
+    aarch64|armv8l|arm64)    APKARCH=arm64 ;;
+    armv7l|armv7hl|armv6l|armv5tel|armv5tejl) APKARCH=arm ;;
+    mips|mipsel|mips64|mips64el) APKARCH=mips ;;
+    *) fail "不支持的架构：$ARCH（支持 x86_64/aarch64/armv7/mips 系列）" ;;
 esac
-echo "==> arch: $ARCH -> apk arch $APKARCH"
+log "架构：$ARCH -> apk arch：$APKARCH"
 
-# 2) 取最新发布版本（跟随上游）
-TAG=$(wget -qO- https://api.github.com/repos/$REPO/releases/latest \
-    | grep '"tag_name"' | head -1 | cut -d'"' -f4)
-[ -z "$TAG" ] && { echo "failed to fetch release tag"; exit 1; }
-VER=${TAG#v}
-echo "==> latest release: $TAG (pkgver $VER-1)"
-
-BASE="https://github.com/$REPO/releases/download/$TAG"
-BRIDGE="$BASE/gullix-bridge_${VER}-1_${APKARCH}.apk"
-LUCI="$BASE/luci-app-gullix_${VER}-1_all.apk"
-
-# 3) 下载并安装
-echo "==> downloading packages..."
-wget -qO "$TMP/bridge.apk" "$BRIDGE" || { echo "download failed: $BRIDGE"; exit 1; }
-wget -qO "$TMP/luci.apk" "$LUCI" || { echo "download failed: $LUCI"; exit 1; }
-
-echo "==> apk add ..."
-apk add "$TMP/bridge.apk" "$TMP/luci.apk"
-
-# 4) 启用自启并启动（防火墙规则由 luci 包 .post-install 自动注册）
-uci set gullix.@gullix[0].enabled='1'
-uci set gullix.@gullix[0].portal_url='https://2t2t.top'
-uci commit gullix
-/etc/init.d/gullix enable
-/etc/init.d/gullix start
-
-# 5) 状态
-sleep 1
-if /etc/init.d/gullix running >/dev/null 2>&1; then
-    echo "==> installed & running: Gullix OpenWrt $VER"
+# ----------------------------------------------------------------------------
+# 3) 解析版本（跟随上游；VER 环境变量可覆盖）
+# ----------------------------------------------------------------------------
+if [ -z "$VER" ]; then
+    log "查询最新 release 版本..."
+    TAG=$(fetch "https://api.github.com/repos/$REPO/releases/latest" "$TMP/meta" \
+        && grep '"tag_name"' "$TMP/meta" | head -1 | cut -d'"' -f4) || true
+    [ -z "$TAG" ] && fail "无法获取 release tag（网络或 GitHub API 限流）；可指定版本重试：VER=26.3 sh install.sh"
+    VER=${TAG#v}
 else
-    echo "==> installed, service start failed - check: logread | grep gullix"
+    TAG="v$VER"
 fi
-echo "==> LuCI: 服务 → Gullix（仪表盘 / 设备信任 / 服务共享 / 设置）"
+log "版本：$TAG（包版本 $VER-1）"
 
-rm -rf "$TMP"
+# ----------------------------------------------------------------------------
+# 4) 下载并安装
+# ----------------------------------------------------------------------------
+BASE="https://github.com/$REPO/releases/download/$TAG"
+log "下载安装包..."
+fetch "$BASE/gullix-bridge_${VER}-1_${APKARCH}.apk" "$TMP/bridge.apk" \
+    || fail "bridge 包下载失败：$BASE/gullix-bridge_${VER}-1_${APKARCH}.apk"
+fetch "$BASE/luci-app-gullix_${VER}-1_all.apk" "$TMP/luci.apk" \
+    || fail "luci 包下载失败：$BASE/luci-app-gullix_${VER}-1_all.apk"
+
+UPGRADE=0
+is_installed() {  # 兼容 apk-tools v2/v3 的已装检测
+    apk info -e "$1" >/dev/null 2>&1 \
+        || apk info --installed "$1" >/dev/null 2>&1
+}
+is_installed luci-app-gullix && UPGRADE=1
+
+MODE="全新安装"; [ "$UPGRADE" = 1 ] && MODE="升级"
+log "apk add（$MODE）..."
+apk add --allow-untrusted "$TMP/bridge.apk" "$TMP/luci.apk" \
+    || apk add "$TMP/bridge.apk" "$TMP/luci.apk" \
+    || fail "apk 安装失败（架构不匹配或依赖缺失）"
+
+# ----------------------------------------------------------------------------
+# 5) 配置（升级保留既有配置；全新安装写默认值）
+# ----------------------------------------------------------------------------
+if [ "$UPGRADE" = 1 ]; then
+    log "升级：保留既有 UCI 配置"
+else
+    log "写入默认 UCI 配置"
+    uci -q get gullix >/dev/null || uci -q set gullix=gullix || true
+    # 若包内默认 section 不存在则补齐
+    uci -q get gullix.@gullix[0] >/dev/null 2>&1 || {
+        uci add gullix gullix >/dev/null
+        uci set gullix.@gullix[0].enabled='1'
+        uci set gullix.@gullix[0].portal_url="$PORTAL_URL"
+    }
+fi
+uci -q set gullix.@gullix[0].enabled='1' 2>/dev/null || true
+uci commit gullix
+
+# ----------------------------------------------------------------------------
+# 6) 启用自启动并启动服务
+# ----------------------------------------------------------------------------
+/etc/init.d/gullix enable
+if [ "$UPGRADE" = 1 ] && /etc/init.d/gullix running >/dev/null 2>&1; then
+    log "服务运行中，重启以加载新版本..."
+    /etc/init.d/gullix restart
+else
+    /etc/init.d/gullix start
+fi
+
+# ----------------------------------------------------------------------------
+# 7) 结果校验与摘要
+# ----------------------------------------------------------------------------
+sleep 2
+log "---------------- 安装摘要 ----------------"
+log "bridge：$(is_installed gullix-bridge && echo 已安装 || echo 未安装)（arch=$APKARCH）"
+log "luci  ：$(is_installed luci-app-gullix && echo 已安装 || echo 未安装)"
+if /etc/init.d/gullix running >/dev/null 2>&1; then
+    log "服务  ：运行中 ✓"
+else
+    log "服务  ：未运行 ✗ —— 排查：logread | grep gullix"
+fi
+log "自启  ：$(/etc/init.d/gullix enabled >/dev/null 2>&1 && echo 已启用 ✓ || echo 未启用 ✗)"
+log "LuCI  ：系统管理页 → 服务 → Gullix（仪表盘含启动/停止/重启与自启开关）"
+log "防火墙：由 luci 包安装脚本自动注册（卸载时自动删除）"
+log "版本  ：$VER（跟随上游 Gullix-Development-Team/Gullix）"
+log "-------------------------------------------"
+log "卸载：apk del luci-app-gullix gullix-bridge"
