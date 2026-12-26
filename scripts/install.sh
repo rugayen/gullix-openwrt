@@ -47,13 +47,15 @@ command -v apk >/dev/null 2>&1 \
 command -v wget >/dev/null 2>&1 || command -v curl >/dev/null 2>&1 \
     || fail "未找到 wget/curl —— 先安装：apk add wget"
 
-fetch() {  # fetch <url> <outfile> — 双工具 + 3 次重试
+fetch() {  # fetch <url> <outfile> — 双工具 + 证书回退 + 3 次重试
     local url="$1" out="$2" i
     for i in 1 2 3; do
-        if command -v wget >/dev/null 2>&1; then
-            wget -qO "$out" "$url" && return 0
-        else
+        if command -v curl >/dev/null 2>&1; then
             curl -fsSL -o "$out" "$url" && return 0
+            curl -fsSLk -o "$out" "$url" && return 0
+        elif command -v wget >/dev/null 2>&1; then
+            wget -qO "$out" "$url" && return 0
+            wget --no-check-certificate -qO "$out" "$url" 2>/dev/null && return 0
         fi
         echo "    下载失败（第 $i 次）：$url"
         sleep 2
@@ -79,9 +81,14 @@ log "架构：$ARCH -> apk arch：$APKARCH"
 # ----------------------------------------------------------------------------
 if [ -z "$VER" ]; then
     log "查询最新 release 版本..."
-    TAG=$(fetch "https://api.github.com/repos/$REPO/releases/latest" "$TMP/meta" \
-        && grep '"tag_name"' "$TMP/meta" | head -1 | cut -d'"' -f4) || true
-    [ -z "$TAG" ] && fail "无法获取 release tag（网络或 GitHub API 限流）；可指定版本重试：VER=26.3 sh install.sh"
+    # 用 /releases?per_page=1（无 302 重定向）+ sed 正则捕获，
+    # 兼容压缩单行与多行 JSON；不依赖字段序号
+    TAG=$(fetch "https://api.github.com/repos/$REPO/releases?per_page=1" "$TMP/meta" \
+        && sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$TMP/meta" | head -1) || true
+    case "$TAG" in
+        v[0-9]*) ;;
+        *) fail "无法解析 release tag（网络或 GitHub API 限流）；可指定版本重试：VER=26.3 sh install.sh" ;;
+    esac
     VER=${TAG#v}
 else
     TAG="v$VER"
