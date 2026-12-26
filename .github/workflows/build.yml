@@ -77,6 +77,29 @@ jobs:
           name: gullix-openwrt-apks
           path: release/*.apk
 
+      - name: Clean stale assets
+        run: |
+          set -e
+          # 删掉旧版本遗留的资产（如 gullix-bridge_26.3-1_*.apk），避免用户下到旧格式包
+          REL=$(curl -sS --retry 3 --retry-all-errors \
+            "https://api.github.com/repos/${{ github.repository }}/releases/tags/${{ steps.up.outputs.tag }}" \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" -H "Accept: application/vnd.github+json")
+          echo "$REL" | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)
+          for a in d.get('assets',[]):
+              print(a['id'], a['name'])
+          " | while read -r id name; do
+            [ -n "$id" ] || continue
+            case "$name" in
+              gullix-bridge_*|luci-app-gullix_*)
+                echo "==> 删除旧资产 $name"
+                curl -sS -X DELETE -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+                  "https://api.github.com/repos/${{ github.repository }}/releases/assets/$id" || true
+                ;;
+            esac
+          done
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
@@ -96,8 +119,8 @@ jobs:
             ### 手动安装
 
             ```sh
-            apk add --allow-untrusted gullix-bridge_${{ steps.up.outputs.version }}-1_<arch>.apk
-            apk add --allow-untrusted luci-app-gullix_${{ steps.up.outputs.version }}-1_all.apk
+            apk add --allow-untrusted gullix-bridge_${{ steps.up.outputs.version }}-r1_<arch>.apk
+            apk add --allow-untrusted luci-app-gullix_${{ steps.up.outputs.version }}-r1_all.apk
             /etc/init.d/gullix enable
             /etc/init.d/gullix start
             ```

@@ -54,16 +54,16 @@ curl -fsSL https://raw.githubusercontent.com/rugayen/gullix-openwrt/main/scripts
 ```
 
 脚本逻辑：识别 `uname -m` 架构（x86_64→amd64 / aarch64→arm64 / armv7*→armv7 / i386→x86）
-→ 取 GitHub 最新 release tag（跟随上游）→ 下载 `gullix-bridge_<ver>-1_<arch>.apk` 与
-`luci-app-gullix_<ver>-1_all.apk` → `apk add --allow-untrusted` → `uci set gullix.enabled='1'`
+→ 取 GitHub 最新 release tag（跟随上游）→ 下载 `gullix-bridge_<ver>-r1_<arch>.apk` 与
+`luci-app-gullix_<ver>-r1_all.apk` → `apk add --allow-untrusted` → `uci set gullix.enabled='1'`
 + `init.d enable/start`。防火墙规则随 luci 包安装自动注册。
 
 ## 部署（路由器上，手动）
 
 ```sh
 # 版本号见最新 release tag（跟随上游），架构按路由器实际选择
-apk add --allow-untrusted gullix-bridge_<ver>-1_<arch>.apk
-apk add --allow-untrusted luci-app-gullix_<ver>-1_all.apk
+apk add --allow-untrusted gullix-bridge_<ver>-r1_<arch>.apk
+apk add --allow-untrusted luci-app-gullix_<ver>-r1_all.apk
 uci set gullix.@gullix[0].enabled='1'
 uci set gullix.@gullix[0].portal_url='https://2t2t.top'
 uci commit gullix

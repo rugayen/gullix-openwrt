@@ -31,7 +31,7 @@ cd "$ROOT"
 [ -n "$APK_BIN" ] || { echo "!! 缺少环境变量 APK_BIN" >&2; exit 1; }
 [ -x "$APK_BIN" ] || { echo "!! APK_BIN 不可执行：$APK_BIN" >&2; exit 1; }
 
-PKGVER="$VER-$PKG_RELEASE"
+PKGVER="$VER-r$PKG_RELEASE"      # apk 版本格式：数字.数字-r数字（26.3-r1）
 UPSTREAM_URL="https://github.com/$UPSTREAM_REPO/releases/download/$UPSTREAM_TAG"
 
 mkdir -p "$OUT" "$WORK"

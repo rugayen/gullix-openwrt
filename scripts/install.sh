@@ -93,14 +93,15 @@ if [ -z "$VER" ]; then
 else
     TAG="v$VER"
 fi
-log "版本：$TAG（包版本 $VER-1）"
+log "版本：$TAG（包版本 $VER-r1）"
 
 # ----------------------------------------------------------------------------
 # 4) 下载并安装
 # ----------------------------------------------------------------------------
 BASE="https://github.com/$REPO/releases/download/$TAG"
-BRIDGE_APK="gullix-bridge_${VER}-1_${APKARCH}.apk"
-LUCI_APK="luci-app-gullix_${VER}-1_all.apk"
+PKGREL="${PKGREL:-r1}"
+BRIDGE_APK="gullix-bridge_${VER}-${PKGREL}_${APKARCH}.apk"
+LUCI_APK="luci-app-gullix_${VER}-${PKGREL}_all.apk"
 
 log "下载安装包..."
 fetch "$BASE/$BRIDGE_APK" "$TMP/bridge.apk" \
