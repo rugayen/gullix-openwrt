@@ -46,11 +46,15 @@ jobs:
         run: |
           set -e
           sudo apt-get update -qq >/dev/null
-          sudo apt-get install -y -qq gcc make libssl-dev zlib1g-dev scdoc lua5.3 >/dev/null
+          sudo apt-get install -y -qq gcc make libssl-dev zlib1g-dev scdoc lua5.3 liblua5.3-dev >/dev/null
           git clone -q --depth 1 --branch v3.0.8 https://github.com/alpinelinux/apk-tools /tmp/apk-tools
           chmod +x /tmp/apk-tools/src/genhelp.lua
-          make -C /tmp/apk-tools -j2 >/dev/null
-          APK=$(find /tmp/apk-tools -type f -name apk | head -1)
+          if ! make -C /tmp/apk-tools -j2 >/dev/null 2>&1; then
+            echo "full build failed -> building src/ only (no lua bindings)"
+            make -C /tmp/apk-tools/src -j2 >/dev/null 2>&1 || make -C /tmp/apk-tools -j2 src/ >/dev/null
+          fi
+          APK=$(find /tmp/apk-tools -type f -name apk -perm -u+x | head -1)
+          [ -n "$APK" ] || { echo "apk binary not built"; exit 1; }
           "$APK" --version
           echo "APK=$APK" >> "$GITHUB_ENV"
 
