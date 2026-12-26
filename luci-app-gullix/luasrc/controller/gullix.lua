@@ -239,9 +239,34 @@ local function collect()
 	local status, err = api_get("status")
 	local devices = api_get("devices")
 	local services = api_get("services")
+	local peers_raw = api_get("account/peers")
 
 	local dlist = decorate_devices(devices and devices.items)
 	local slist = decorate_services(services and services.items)
+
+	-- 同账号设备：官网 /api/device/account-peers 拉到的其它设备，
+	-- 在线状态与「设备」列表交叉比对（没连上时设备列表里是没有的）。
+	local peerlist = {}
+	for _, p in ipairs((peers_raw and peers_raw.peers) or {}) do
+		local online = false
+		local addr, delay = "", ""
+		for _, d in ipairs(dlist) do
+			if d.remote == p.public_key then
+				online = d.online
+				addr = d.addr
+				delay = d.delay
+				break
+			end
+		end
+		peerlist[#peerlist + 1] = {
+			public_key = p.public_key or "",
+			name = (p.name ~= nil and p.name ~= "") and p.name or "未命名设备",
+			online = online,
+			addr = addr or "",
+			delay = delay or "",
+			short = short(p.public_key or "", 18),
+		}
+	end
 
 	local online, published, accessing = 0, 0, 0
 	for _, d in ipairs(dlist) do
@@ -268,6 +293,8 @@ local function collect()
 		},
 		devices = dlist,
 		services = slist,
+		peers = peerlist,
+		peer_count = #peerlist,
 		dev_count = #dlist,
 		svc_count = #slist,
 		online_count = online,

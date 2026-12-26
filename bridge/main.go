@@ -310,6 +310,8 @@ type configResponse struct {
 type server struct {
 	client *coreClient
 	portal string
+	// peers 维护同账号设备与连接保活；nil 表示尚未启动。
+	peers *peerManager
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -572,11 +574,21 @@ func main() {
 	mux.HandleFunc("/api/account/activate", srv.handleAccountActivate)
 	mux.HandleFunc("/api/account/verify", srv.handleAccountVerify)
 	mux.HandleFunc("/api/account/deactivate", srv.handleAccountDeactivate)
+	// 同账号设备列表（官网 /api/device/account-peers）
+	mux.HandleFunc("/api/account/peers", srv.handleAccountPeers)
 
 	// 节点名称（写入 core.ini，核心重启后生效）
 	mux.HandleFunc("/api/node/name", srv.handleNodeName)
 
 	log.Printf("gullix-bridge %s listening on %s (data-dir %s)", version, *listen, *dataDir)
+
+	// 同账号互信 + 连接保活：定期把同账号设备写进白名单/autoconn，
+	// 并对掉线的连接自动重连（核心自身只在启动时尝试一次）。
+	peers := newPeerManager(srv)
+	srv.peers = peers
+	peers.start()
+	defer peers.close()
+
 	if err := http.ListenAndServe(*listen, mux); err != nil {
 		log.Fatal(err)
 	}

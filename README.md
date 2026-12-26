@@ -102,6 +102,36 @@ LuCI 路径：**服务 → Gullix 点对点网络 → 设置 → 账号与专属
 协议细节见 `bridge/account.go`（challenge → Ed25519 签名 → activate → 写凭据），
 对应接口 `GET /api/account`、`POST /api/account/{activate,verify,deactivate}`。
 
+## 设备互联（同账号互信 + 打洞 + 断线重连）
+
+两台设备分别在不同的 NAT 后面（一个家庭宽带、一个企业网络）时要互相连上，
+光有账号绑定不够，还需要三样东西同时具备：
+
+| 要素 | 作用 | 由谁保证 |
+|---|---|---|
+| **灯塔** `scpu.top:5504` | 交换双方当前的公网映射地址 | `core.ini` 的 `[LighthouseConfig]`，`init.d` 启动前自动补齐 |
+| **STUN** `stunserver2025.stunprotocol.org:3478` | 探测本机公网映射地址，打洞用 | `core.ini` 的 `[NetworkConfig]`，同上 |
+| **同账号互信** | 允许对端接入（白名单模式） | `bridge` 定期从官网拉设备列表并写入白名单 |
+
+上游核心自带的 `RefreshAccountPeers` 只解决「信任」，且 `autoconn` 文件**只在启动时读一次、
+每个目标只尝试一次**；打洞链路又建立在 UDP 上，NAT 映射超时后核心会直接断开
+（`QUIC 接受流失败: timeout: no recent network activity`）——这几件事叠加的结果是：
+**双方启动时间差几秒、或链路空闲几分钟，连接就会单向失效且永不恢复。**
+
+因此 `bridge/peers.go` 补齐了闭环，后台常驻三个任务：
+
+| 任务 | 周期 | 做什么 |
+|---|---|---|
+| `peerSyncLoop` | 60 秒 | 调官网 `POST /api/device/account-peers`（challenge + Ed25519 签名）取同账号设备 → 写核心白名单（`TrustPeer`）→ 写 `config/autoconn`（**只写公钥**，让核心走灯塔发现 + 打洞，不写死会过期的 IP） |
+| `keepAliveLoop` | 30 秒 | 比对当前连接与白名单，对掉线的目标重新 `ToPubKeyConnect`，带 45 秒退避避免反复打灯塔 |
+| `judgeLoop` | 常驻 | 订阅 `BindConnectEvent`，对端接入请求自动放行白名单内的设备（兜底，防止白名单同步失败时被 `no online judge client` 卡住） |
+
+LuCI 设置页的「同账号设备」区块直接列出来自官网的设备清单与在线状态，
+数据源是新增的 `GET /api/account/peers`。
+
+> 上面三个「自动补齐 / 自动维护」的前提是**本机已激活**（有官网凭据）。
+> 未激活时没有同账号概念，设备只能靠 `autoconn` 里的地址行做同局域网直连。
+
 ## 防火墙
 
 OpenWrt 25.12 用 **fw4（nftables）**，`/etc/firewall.d/*.include` 这种 iptables 语法 fw4 不认，
@@ -234,6 +264,7 @@ gullix-openwrt/
 ├── bridge/                       # HTTP→gRPC bridge（Go），LuCI 经它访问核心
 │   ├── main.go                   # TLS + x-gullix-key 鉴权的 gRPC 客户端
 │   ├── account.go                # 官网账号激活：challenge → 签名 → activate
+│   ├── peers.go                  # 同账号互信同步 + 连接保活 + 接入审批
 │   ├── pb/                       # 已生成好的 protobuf 绑定（JettyNat.CoreEngine）
 │   └── proto/core_api.proto      # 上游 proto 原文
 ├── scripts/

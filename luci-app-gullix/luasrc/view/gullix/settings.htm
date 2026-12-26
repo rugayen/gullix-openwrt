@@ -65,16 +65,44 @@
 					</div>
 				</div>
 
-				<div class="gx-srow2">
-					<div class="gx-sico2"><svg><use href="#gx-i-link"></use></svg></div>
-					<div style="flex:1 1 220px;min-width:0">
-						<div class="gx-stitle">同账号设备</div>
-						<div class="gx-sdesc">同一账号下的其他设备会自动出现在「设备」页，无需手动添加白名单</div>
+			<div class="gx-srow2">
+				<div class="gx-sico2"><svg><use href="#gx-i-link"></use></svg></div>
+				<div style="flex:1 1 220px;min-width:0">
+					<div class="gx-stitle">同账号设备</div>
+					<div class="gx-sdesc">同一账号下的其他设备自动互信：白名单与自动连接由桥接服务按官网设备列表自动维护，无需手动添加</div>
+				</div>
+				<div class="ctl">
+					<span class="gx-pill blue"><i></i>自动互信</span>
+				</div>
+			</div>
+
+			<%# ---- 同账号设备明细（来自官网 /api/device/account-peers） ---- %>
+			<% if peers and #peers > 0 then %>
+				<% for _, p in ipairs(peers) do %>
+					<div class="gx-srow2">
+						<div class="gx-sico2"><svg><use href="#gx-i-dev"></use></svg></div>
+						<div style="flex:1 1 220px;min-width:0">
+							<div class="gx-stitle"><%= pcdata(p.name) %></div>
+							<div class="gx-sdesc" style="font-family:ui-monospace,Menlo,Consolas,monospace;word-break:break-all"><%= pcdata(p.short) %></div>
+						</div>
+						<div class="ctl">
+							<% if p.online then %>
+								<span class="gx-pill ok"><i></i>在线<% if p.delay ~= "" and p.delay ~= nil then %> · <%= pcdata(p.delay) %><% end %></span>
+							<% else %>
+								<span class="gx-pill off"><i></i>离线</span>
+							<% end %>
+						</div>
 					</div>
-					<div class="ctl">
-						<span class="gx-pill blue"><i></i>自动互信</span>
+				<% end %>
+			<% else %>
+				<div class="gx-srow2">
+					<div class="gx-sico2"><svg><use href="#gx-i-dev"></use></svg></div>
+					<div style="flex:1 1 220px;min-width:0">
+						<div class="gx-stitle">暂无其它设备</div>
+						<div class="gx-sdesc">在官网控制台绑定其它设备后，这里会自动列出并完成互信</div>
 					</div>
 				</div>
+			<% end %>
 			<% else %>
 				<div class="gx-srow2">
 					<div class="gx-sico2"><svg><use href="#gx-i-link"></use></svg></div>

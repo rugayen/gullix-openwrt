@@ -25,6 +25,11 @@ DATA_DIR_DEFAULT=/etc/gullix
 LEGACY_DATA_DIR=/var/lib/gullix
 NODE_NAME_DEFAULT=openwrt
 PORTAL_URL_DEFAULT=https://2t2t.top
+# 对等互联：灯塔（发现其它设备）+ STUN（拿公网映射地址用于 UDP 打洞）
+# 上游核心默认 AutoConnect=false 且灯塔地址为空，不开灯塔就发现不了同账号设备；
+# 不配 STUN 就没有公网映射地址，两台设备都躲在 NAT 后面时打洞成功率极低。
+LIGHTHOUSE_DEFAULT=scpu.top:5504
+STUN_SERVER_DEFAULT=stunserver2025.stunprotocol.org:3478
 
 get_port() {
 	uci -q get gullix.@gullix[0].core_port || echo "$CORE_PORT_DEFAULT"
@@ -45,6 +50,65 @@ get_node_name() {
 get_portal_url() {
 	# 官网地址固定为官方控制台，不从 UCI 读取（设置页也不再提供修改框）
 	echo "$PORTAL_URL_DEFAULT"
+}
+
+get_lighthouse() {
+	uci -q get gullix.@gullix[0].lighthouse || echo "$LIGHTHOUSE_DEFAULT"
+}
+
+get_stun_server() {
+	uci -q get gullix.@gullix[0].stun_server || echo "$STUN_SERVER_DEFAULT"
+}
+
+# 补齐对等互联所需的 core.ini 配置（灯塔 + STUN）。
+#
+# 上游 gullix-init 生成的 core.ini 里 [LighthouseConfig] 是
+# "AutoConnect = false" 且 "Addr = "（空），也没有 [NetworkConfig] 段。
+# 结果是：设备之间既发现不了对方，也拿不到自己的公网映射地址，
+# 只能靠同一局域网内的固定地址互连——出了局域网就完全连不上。
+#
+# 这里在每次启动前把这两段补齐（只在内容有变化时写盘）。
+ensure_peer_config() {
+	local ini="$1/config/core.ini"
+	local lighthouse="$2" stun="$3"
+	local changed=0
+
+	[ -f "$ini" ] || return 0
+	[ -n "$lighthouse" ] || lighthouse="$LIGHTHOUSE_DEFAULT"
+	[ -n "$stun" ] || stun="$STUN_SERVER_DEFAULT"
+
+	# [LighthouseConfig]
+	if grep -q '^\[LighthouseConfig\]' "$ini"; then
+		grep -q "^[[:space:]]*AutoConnect[[:space:]]*=[[:space:]]*true" "$ini" || {
+			sed -i '/^\[LighthouseConfig\]/,/^\[/ s/^[[:space:]]*AutoConnect[[:space:]]*=.*/AutoConnect = true/' "$ini"
+			changed=1
+		}
+		grep -q "^[[:space:]]*Addr[[:space:]]*=[[:space:]]*$lighthouse[[:space:]]*$" "$ini" || {
+			sed -i '/^\[LighthouseConfig\]/,/^\[/ s/^[[:space:]]*Addr[[:space:]]*=.*/Addr = '"$lighthouse"'/' "$ini"
+			changed=1
+		}
+	else
+		printf '\n[LighthouseConfig]\nAutoConnect = true\nAddr = %s\n' "$lighthouse" >> "$ini"
+		changed=1
+	fi
+
+	# [NetworkConfig]（STUN）
+	if grep -q '^\[NetworkConfig\]' "$ini"; then
+		grep -q "^[[:space:]]*Disabled[[:space:]]*=[[:space:]]*false" "$ini" || {
+			sed -i '/^\[NetworkConfig\]/,/^\[/ s/^[[:space:]]*Disabled[[:space:]]*=.*/Disabled = false/' "$ini"
+			changed=1
+		}
+		grep -q "^[[:space:]]*Server[[:space:]]*=[[:space:]]*$stun[[:space:]]*$" "$ini" || {
+			sed -i '/^\[NetworkConfig\]/,/^\[/ s/^[[:space:]]*Server[[:space:]]*=.*/Server = '"$stun"'/' "$ini"
+			changed=1
+		}
+	else
+		printf '\n[NetworkConfig]\nDisabled = false\nServer = %s\n' "$stun" >> "$ini"
+		changed=1
+	fi
+
+	[ "$changed" = 1 ] && logger -t gullix "已启用灯塔与 STUN（$lighthouse / $stun）"
+	return 0
 }
 
 # 把节点身份与账号凭据从旧的 tmpfs 目录迁移到持久化目录。
@@ -85,13 +149,15 @@ sync_autostart() {
 }
 
 start_service() {
-	local core_port bridge_port data_dir node_name portal_url
+	local core_port bridge_port data_dir node_name portal_url lighthouse stun_server
 
 	core_port=$(get_port)
 	bridge_port=$(get_bridge_port)
 	data_dir=$(get_data_dir)
 	node_name=$(get_node_name)
 	portal_url=$(get_portal_url)
+	lighthouse=$(get_lighthouse)
+	stun_server=$(get_stun_server)
 
 	mkdir -p "$data_dir" || return 1
 
@@ -145,6 +211,9 @@ sync_node_name() {
 }
 
 sync_node_name "$data_dir" "$node_name"
+
+	# 对等互联：灯塔发现 + STUN 打洞（不改这段的话两台设备出了局域网就连不上）
+	ensure_peer_config "$data_dir" "$lighthouse" "$stun_server"
 
 	sync_autostart
 

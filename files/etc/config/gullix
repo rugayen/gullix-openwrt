@@ -9,3 +9,6 @@ config gullix 'gullix'
 	option data_dir '/etc/gullix'
 	option log_level 'info'
 	option node_name 'openwrt'
+	# 对等互联：灯塔（发现其它设备）+ STUN（拿公网映射地址用于 UDP 打洞）
+	option lighthouse 'scpu.top:5504'
+	option stun_server 'stunserver2025.stunprotocol.org:3478'
