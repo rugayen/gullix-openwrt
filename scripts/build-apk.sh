@@ -18,10 +18,34 @@
 set -e
 
 VER="${VER:-26.3}"
-# apk 包修订号：包内容变化时递增（r1 -> r2 ...）。
-# 版本号主体始终跟随上游 tag，只有修订号由我们维护，
-# 这样同一次上游版本下的包更新也会被 apk 识别为「升级」，从而执行包内安装脚本。
-PKG_RELEASE="${PKG_RELEASE:-2}"
+# ---------------------------------------------------------------------------
+# 包修订号（PKG_RELEASE）按「我们自研内容 + 上游版本」的哈希派生
+#
+#   为什么要派生而不是写死：
+#     apk 只在「包版本发生变化」时才执行包内的 .post-install / .pre-deinstall。
+#     上游版本号不变但包内容改了（修 bug）时，如果修订号也不变，apk 会跳过
+#     安装脚本，防火墙规则就加不上、旧的规则也删不掉。
+#
+#   派生规则：
+#     内容不变 -> 修订号不变（每 2 小时的定时重建不会刷版本号）
+#     内容变了 -> 修订号变化（apk 视为升级，正常执行安装脚本）
+#
+#   还可以用环境变量 PKG_RELEASE 强制指定。
+# ---------------------------------------------------------------------------
+calc_release() {
+	( cd "$ROOT" && find bridge files luci-app-gullix scripts -type f 2>/dev/null \
+		| LC_ALL=C sort \
+		| while IFS= read -r f; do
+			printf '%s ' "$f"
+			sha256sum "$f" 2>/dev/null | cut -d' ' -f1
+		  done
+	  printf 'ver=%s\n' "$VER"
+	) | sha256sum | cut -c1-6
+}
+
+if [ -z "$PKG_RELEASE" ]; then
+	: # 实际计算放在 ROOT 设定之后（见下）
+fi
 ARCHS="${ARCHS:-amd64 arm64 armv7 x86}"
 UPSTREAM_TAG="${UPSTREAM_TAG:-v$VER}"
 UPSTREAM_REPO="${UPSTREAM_REPO:-Gullix-Development-Team/Gullix}"
@@ -30,6 +54,14 @@ WORK="${WORK:-.build}"
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 cd "$ROOT"
+
+# 包修订号：按内容哈希派生（内容不变则修订号不变；内容变了 apk 才会当升级跑安装脚本）
+if [ -z "$PKG_RELEASE" ]; then
+	HASH=$(calc_release)
+	# 4 位十六进制 -> 1..99 的十进制修订号
+	PKG_RELEASE=$(( 0x$(printf '%s' "$HASH" | cut -c1-4) % 99 + 1 ))
+	echo "==> 内容哈希 $HASH -> 包修订号 r$PKG_RELEASE"
+fi
 
 [ -n "$APK_BIN" ] || { echo "!! 缺少环境变量 APK_BIN" >&2; exit 1; }
 [ -x "$APK_BIN" ] || { echo "!! APK_BIN 不可执行：$APK_BIN" >&2; exit 1; }

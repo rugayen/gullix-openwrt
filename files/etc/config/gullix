@@ -1,6 +1,6 @@
 # Gullix core configuration (UCI)
 config gullix 'gullix'
-	option enabled '0'
+	option enabled '1'
 	option core_port '9000'
 	option bridge_port '8787'
 	option listen_port '5502'

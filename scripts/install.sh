@@ -48,19 +48,53 @@ command -v apk >/dev/null 2>&1 \
 command -v wget >/dev/null 2>&1 || command -v curl >/dev/null 2>&1 \
     || fail "未找到 wget/curl —— 先安装：apk add wget"
 
-fetch() {  # fetch <url> <outfile> — 双工具 + 证书回退 + 3 次重试
-    url="$1"; out="$2"; i
+fetch() {  # fetch <url> <outfile> [extra-header] — 双工具 + 证书回退 + 3 次重试
+    url="$1"; out="$2"; hdr="$3"; i=
     for i in 1 2 3; do
         if command -v curl >/dev/null 2>&1; then
-            curl -fsSL -o "$out" "$url" && return 0
-            curl -fsSLk -o "$out" "$url" && return 0
+            if [ -n "$hdr" ]; then
+                curl -fsSL -H "$hdr" -o "$out" "$url" && return 0
+                curl -fsSLk -H "$hdr" -o "$out" "$url" && return 0
+            else
+                curl -fsSL -o "$out" "$url" && return 0
+                curl -fsSLk -o "$out" "$url" && return 0
+            fi
         elif command -v wget >/dev/null 2>&1; then
-            wget -qO "$out" "$url" && return 0
-            wget --no-check-certificate -qO "$out" "$url" 2>/dev/null && return 0
+            if [ -n "$hdr" ]; then
+                wget -q --header="$hdr" -O "$out" "$url" && return 0
+                wget -q --no-check-certificate --header="$hdr" -O "$out" "$url" 2>/dev/null && return 0
+            else
+                wget -qO "$out" "$url" && return 0
+                wget --no-check-certificate -qO "$out" "$url" 2>/dev/null && return 0
+            fi
         fi
         echo "    下载失败（第 $i 次）：$url"
         sleep 2
     done
+    return 1
+}
+
+# 下载 release 资产：按「直链 → GitHub API 资产接口 → 叠加本机代理」逐个尝试。
+# 原因：部分网络（尤其是挂了 openclash / clash 的路由器）能通 api.github.com
+# 但 github.com/releases/download 会超时，API 通道（302 到 objects.githubusercontent.com）
+# 反而是通的；再叠加本机混合代理端口作为最后一档兜底。
+fetch_asset() {  # fetch_asset <tag> <asset_name> <asset_id> <outfile>
+    tag="$1"; name="$2"; id="$3"; out="$4"
+    url_direct="https://github.com/$REPO/releases/download/$tag/$name"
+    url_api="https://api.github.com/repos/$REPO/releases/assets/$id"
+    for proxy in "" "http://127.0.0.1:7893" "http://127.0.0.1:7890" "http://127.0.0.1:7891"; do
+        if [ -n "$proxy" ]; then
+            https_proxy="$proxy"; http_proxy="$proxy"
+            export https_proxy http_proxy
+            echo "    尝试走代理 $proxy ..."
+        else
+            unset https_proxy http_proxy 2>/dev/null || true
+        fi
+        fetch "$url_direct" "$out" && { unset https_proxy http_proxy 2>/dev/null || true; return 0; }
+        [ -n "$id" ] && fetch "$url_api" "$out" "Accept: application/octet-stream" \
+            && { unset https_proxy http_proxy 2>/dev/null || true; return 0; }
+    done
+    unset https_proxy http_proxy 2>/dev/null || true
     return 1
 }
 
@@ -99,7 +133,7 @@ log "版本：$TAG"
 # ----------------------------------------------------------------------------
 # 4) 下载并安装
 # ----------------------------------------------------------------------------
-BASE="https://github.com/$REPO/releases/download/$TAG"
+BASE="https://github.com/$REPO/releases/download/$TAG"   # 直链前缀（取不到时自动走 API / 代理兜底）
 PKGREL="${PKGREL:-r1}"
 
 # 从 release 资产清单里取真实包名：apk 包修订号 rN 会随包内容变化递增，
@@ -110,13 +144,20 @@ BRIDGE_APK=$(sed -n 's/.*"name"[[:space:]]*:[[:space:]]*"\(gullix-bridge_[^"]*_'
 LUCI_APK=$(sed -n 's/.*"name"[[:space:]]*:[[:space:]]*"\(luci-app-gullix_[^"]*_all\.apk\)".*/\1/p' "$TMP/rel" 2>/dev/null | head -1)
 [ -n "$BRIDGE_APK" ] || BRIDGE_APK="gullix-bridge_${VER}-${PKGREL}_${APKARCH}.apk"
 [ -n "$LUCI_APK" ]  || LUCI_APK="luci-app-gullix_${VER}-${PKGREL}_all.apk"
+
+# 资产 id（用于 GitHub API 资产接口兜底下载）
+asset_id() {  # asset_id <资产名>
+    sed -n 's/.*"id":\([0-9]\{1,\}\),[^}]*"name"[[:space:]]*:[[:space:]]*"'"$1"'".*/\1/p' "$TMP/rel" 2>/dev/null | head -1
+}
+BRIDGE_ID=$(asset_id "$BRIDGE_APK")
+LUCI_ID=$(asset_id "$LUCI_APK")
 log "包名：$BRIDGE_APK / $LUCI_APK"
 
 log "下载安装包..."
-fetch "$BASE/$BRIDGE_APK" "$TMP/bridge.apk" \
-    || fail "bridge 包下载失败：$BASE/$BRIDGE_APK"
-fetch "$BASE/$LUCI_APK" "$TMP/luci.apk" \
-    || fail "luci 包下载失败：$BASE/$LUCI_APK"
+fetch_asset "$TAG" "$BRIDGE_APK" "$BRIDGE_ID" "$TMP/bridge.apk" \
+    || fail "bridge 包下载失败：$BRIDGE_APK"
+fetch_asset "$TAG" "$LUCI_APK" "$LUCI_ID" "$TMP/luci.apk" \
+    || fail "luci 包下载失败：$LUCI_APK"
 
 is_installed() {  # 兼容 apk-tools v3 的已装检测
     apk info -e "$1" >/dev/null 2>&1
@@ -158,6 +199,22 @@ else
 fi
 uci -q set gullix.@gullix[0].enabled='1' 2>/dev/null || true
 uci commit gullix
+
+# /etc 是 apk 的受保护目录：包内默认配置有变化时，apk 会把新版本写成
+# /etc/config/gullix.apk-new 而不是覆盖用户配置。这里把「新增的选项」补进
+# 现行配置（已有的一律保留），然后清掉 .apk-new，避免留下半更新状态。
+if [ -f /etc/config/gullix.apk-new ]; then
+    log "合并 /etc/config/gullix.apk-new 中的新增配置项..."
+    sed -n "s/^[[:space:]]*option[[:space:]][[:space:]]*\([a-z_][a-z_0-9]*\)[[:space:]][[:space:]]*['\"]\(.*\)['\"].*/\1|\2/p" \
+        /etc/config/gullix.apk-new | while IFS='|' read -r k v; do
+            [ -n "$k" ] || continue
+            uci -q get "gullix.@gullix[0].$k" >/dev/null 2>&1 || \
+                uci -q set "gullix.@gullix[0].$k=$v"
+        done
+    uci commit gullix
+    rm -f /etc/config/gullix.apk-new
+    log "已合并并清理 .apk-new"
+fi
 
 # ----------------------------------------------------------------------------
 # 6) LuCI 运行时（LuCI 26.x 的 lua-runtime 兼容层）

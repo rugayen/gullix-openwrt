@@ -10,7 +10,7 @@ permissions:
 
 env:
   ARCHS: "amd64 arm64 armv7 x86"
-  PKG_RELEASE: "2"
+  # 包修订号由 scripts/build-apk.sh 按内容哈希自动派生（不写死，见脚本内说明）
 
 jobs:
   build-release:
@@ -78,6 +78,7 @@ jobs:
             meson ninja-build curl ca-certificates
 
       - name: Build + verify apk packages (native OpenWrt 25.12 ADB format)
+        id: build
         env:
           VER: ${{ steps.up.outputs.version }}
           UPSTREAM_TAG: ${{ steps.up.outputs.tag }}
@@ -87,6 +88,9 @@ jobs:
           # 包内文件属主的 root:root 由 build-apk.sh 的 own_root 负责（sudo chown）
           ./scripts/ci-build.sh
           ls -l release/
+          PKGREL=$(ls release/ | sed -n 's/.*-\(r[0-9][0-9]*\)_.*/\1/p' | head -1)
+          echo "pkgrel=$PKGREL" >> "$GITHUB_OUTPUT"
+          echo "包修订号：$PKGREL"
 
       - name: Upload apk artifacts
         uses: actions/upload-artifact@v4
@@ -139,14 +143,15 @@ jobs:
             ### 手动安装
 
             ```sh
-            apk add --allow-untrusted gullix-bridge_${{ steps.up.outputs.version }}-r${{ env.PKG_RELEASE }}_<arch>.apk
-            apk add --allow-untrusted luci-app-gullix_${{ steps.up.outputs.version }}-r${{ env.PKG_RELEASE }}_all.apk
+            apk add --allow-untrusted gullix-bridge_${{ steps.up.outputs.version }}-${{ steps.build.outputs.pkgrel }}_<arch>.apk
+            apk add --allow-untrusted luci-app-gullix_${{ steps.up.outputs.version }}-${{ steps.build.outputs.pkgrel }}_all.apk
             /etc/init.d/gullix enable
             /etc/init.d/gullix start
             ```
 
             `<arch>` 取 `amd64` / `arm64` / `armv7` / `x86`（与上游 node 包命名一致）。
-            包修订号 `rN` 随包内容变化递增，以 Release 资产列表里的实际文件名为准。
+            包修订号 `rN` 按包内容哈希自动派生：内容不变则修订号不变，内容变了才会变
+            （这样 apk 才会把它当升级，正常执行包内的防火墙安装/卸载脚本）。
 
             LuCI 入口：**服务 → Gullix**（仪表盘含启动/停止/重启按钮与自启开关）
 

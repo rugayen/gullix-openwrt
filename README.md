@@ -60,6 +60,11 @@ OpenWrt 25.12 / ImmortalWrt 25.12 的 LuCI 已换成 **ucode 内核**（LuCI 26.
 - **OpenWrt 25.12 的 `.apk` 是 ADB 格式**（文件头 `ADBd`），不是 Alpine 早期那种 tar.gz + `.PKGINFO`。
   手工打 tar 包一定会报 `v2 package format error` / `file format is invalid or inconsistent`。
 - 本项目用 **apk-tools v3 的 `apk mkpkg`** 产出原生包（`apk-tools` 版本与 OpenWrt 25.12 内置的 **3.0.5** 对齐）。
+- 包版本 = `<上游版本>-r<修订号>`：版本主体跟随上游 tag，修订号按「自研内容 + 上游版本」的
+  内容哈希派生（内容不变则修订号不变，内容变了才会变）。这样 apk 才会把内容更新识别成
+  「升级」，正常执行包内的 `.post-install` / `.pre-deinstall`（防火墙规则安装/卸载）。
+- 打包前把暂存目录 `chown 0:0`：apk v3 的 ADB 格式会记录文件 uid/gid，
+  否则装到设备上会变成 `nobody:nogroup`（目录权限失效，脚本跑不起来）。
 - 所有包在发布前都会用 **OpenWrt 25.12 官方 apk（apk-tools 3.0.5，从 x86/64 rootfs 里取出）真实安装一遍**，
   装不上就不会发布；校验还会检查文件属主是 `root:root`（否则装到设备上会变成 `nobody:nogroup`）。
 - 本项目为**纯原生 apk 包**：核心 + bridge 直接跑在路由器上（procd 托管），**不使用 Docker**。
@@ -89,12 +94,14 @@ curl -fsSL https://raw.githubusercontent.com/rugayen/gullix-openwrt/main/scripts
 ```
 
 脚本逻辑：识别 `uname -m` 架构（x86_64→amd64 / aarch64→arm64 / armv7*→armv7 / i386→x86）
-→ 取 GitHub 最新 release tag（跟随上游）→ **从 release 资产清单里读出真实包名**（`rN` 修订号随包内容变化）
+→ 取 GitHub 最新 release tag（跟随上游）→ **从 release 资产清单里读出真实包名**（`rN` 修订号按内容哈希自动派生）
 → `apk add --allow-untrusted` → 显式补一次防火墙规则 → 检查/补装 `luci-lua-runtime`
 → `uci set gullix.enabled='1'` + `init.d enable/start`。
 
 > apk 只在「包版本变化」时才执行包内 `.post-install`；同版本覆盖安装不会跑，
 > 所以一键安装脚本在 `apk add` 之后会再显式调用一次 `firewall.sh add`（幂等）。
+> 下载环节按「GitHub 直链 → GitHub API 资产接口 → 本机 openclash/clash 代理」逐档兜底，
+> 挂了代理的路由器通常只有 API 通道是通的。
 
 ## 部署（路由器上，手动）
 
